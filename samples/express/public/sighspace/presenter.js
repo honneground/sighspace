@@ -407,16 +407,18 @@ export function onPerformanceChange({ onStart, onFinished }) {
   }
 }
 
-/** Resolves on the next PERFORMANCE_START on `target`, or after `timeoutMs`. */
-function nextPerformanceStart(target, timeoutMs) {
+/** Resolves on the next PERFORMANCE_START, a timeout, or cancellation. */
+function nextPerformanceStart(target, timeoutMs, signal) {
   return new Promise((resolve) => {
     const finish = () => {
       clearTimeout(timer);
       target.removeEventListener("PERFORMANCE_START", finish);
+      signal?.removeEventListener("abort", finish);
       resolve();
     };
     const timer = setTimeout(finish, timeoutMs);
     target.addEventListener("PERFORMANCE_START", finish);
+    signal?.addEventListener("abort", finish, { once: true });
   });
 }
 
@@ -426,13 +428,15 @@ function nextPerformanceStart(target, timeoutMs) {
  * @param {string} text
  * @param {import('@perxona/presenter-types').PresentOptions} [opts]
  * @param {ArrayBuffer | null} [audio]
+ * @param {AbortSignal} [signal]
  * @returns {Promise<{ ok: boolean, withAudio: boolean }>}
  */
-export async function presentLine(text, opts, audio) {
+export async function presentLine(text, opts, audio, signal) {
   const target = getActivePresenter();
-  if (!target) return { ok: false, withAudio: false };
+  if (!target || signal?.aborted) return { ok: false, withAudio: false };
   if (audio) {
     const res = await target.presentWithAudio(audio.slice(0), text, opts);
+    if (signal?.aborted) return { ok: false, withAudio: false };
     if (res?.success) return { ok: true, withAudio: true };
     console.warn(`presentWithAudio failed (${res?.code}): ${res?.message ?? ""}`);
   }
@@ -450,24 +454,26 @@ export async function presentLine(text, opts, audio) {
  * @param {import('@perxona/presenter-types').PresentOptions} [opts]
  * @param {ArrayBuffer | null} [audio]
  * @param {() => void} [onStart]
+ * @param {AbortSignal} [signal]
  */
-export async function presentAndWaitForStart(text, opts, audio, onStart) {
+export async function presentAndWaitForStart(text, opts, audio, onStart, signal) {
+  if (signal?.aborted) return { ok: false, withAudio: false };
   const target = getActivePresenter();
   if (!target) {
     onStart?.();
     return { ok: false, withAudio: false };
   }
   // Listen before queuing: the line can start before present() resolves.
-  const started = nextPerformanceStart(target, START_TIMEOUT_MS);
+  const started = nextPerformanceStart(target, START_TIMEOUT_MS, signal);
   let fired = false;
   const fire = () => {
-    if (fired) return;
+    if (fired || signal?.aborted) return;
     fired = true;
     onStart?.();
   };
   started.then(fire);
   try {
-    const result = await presentLine(text, opts, audio);
+    const result = await presentLine(text, opts, audio, signal);
     if (result.ok) await started;
     return result;
   } finally {

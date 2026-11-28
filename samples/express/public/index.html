@@ -100,16 +100,6 @@
 
       <!-- ── Bottom Floating Chatbox (Single Latest Bubble + Always-Standby ASR) ── -->
       <section id="chat-dock" class="chat-dock" aria-label="Conversation">
-        <button
-          id="expand-history-btn"
-          class="expand-history-btn"
-          type="button"
-          aria-expanded="false"
-          hidden
-        >
-          ↑ Earlier
-        </button>
-
         <ul id="chat-log" class="expanded-chat" hidden></ul>
 
         <div id="single-bubble-wrap" class="single-bubble-wrap" aria-live="polite">
@@ -140,7 +130,31 @@
 
           <span id="asr-interim" class="asr-interim" hidden></span>
 
+          <button
+            id="expand-history-btn"
+            class="expand-history-btn"
+            type="button"
+            aria-expanded="false"
+            hidden
+          >
+            ↑ Earlier
+          </button>
+
           <div class="voice-bar-right">
+            <button
+              id="repeat-btn"
+              class="composer-icon-btn"
+              type="button"
+              hidden
+              title="Repeat last reply"
+              aria-label="Repeat last reply"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="1 4 1 10 7 10" />
+                <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+              </svg>
+            </button>
+
             <button
               id="interrupt-btn"
               class="composer-icon-btn"

@@ -14,7 +14,8 @@ Plain ESM, no bundler. `index.html` is the whole SighSpace page and loads `sighs
 | `config.js`    | personas, the chatbot prompt, copy; content only                                      |
 | `api.js`       | `request()`, the app-managed chatbot, parsing its JSON replies, user-facing errors    |
 | `presenter.js` | engine loading behind the host guard, `initStage()`, `presentLine()`                  |
-| `voice.js`     | ElevenLabs audio via `/api/elevenlabs/tts`, cached cues, `speak()` with fallback       |
+| `voice.js`     | ElevenLabs TTS via `/api/elevenlabs/tts`, STT via `/api/elevenlabs/stt`, fallback      |
+| `vad.js`       | Adaptive Web Audio voice-band VAD with 350ms pre-roll and 16kHz WAV capture           |
 | `rain.js`      | Web Audio procedural soundscapes with ducking                                         |
 
 Flow: boot restores the active thread and thread list from `localStorage` (`sighspace_threads_v1`), reads `GET /api/config` and `GET /api/connect-key`, loads the engine, and brings the selected persona on stage.
@@ -50,6 +51,8 @@ Conventions:
 - `POST /api/elevenlabs/tts { text, voiceId?, modelId? }` returns `audio/mpeg`. It answers `501` without a key and
   `400` for empty text, text over 1000 characters, or a voice or model off its allowlist. An upstream `429` stays `429`;
   any other upstream failure is a `502`.
+- `POST /api/elevenlabs/stt` accepts raw `audio/*` (`<= 5mb`) and forwards to ElevenLabs `/v1/speech-to-text` returning
+  `{ text, language_code }`. Answers `501` without a key, `400` for empty body, `429` / `502` on upstream failures.
 - **No route has user authentication**, and the chat and TTS routes spend credits. Fine on `localhost`; put
   authorization in front before exposing it.
 

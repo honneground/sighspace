@@ -14,8 +14,9 @@ import {
  * @param {string} path
  * @param {object} [body] sent as JSON; makes the default method POST
  * @param {string} [method]
+ * @param {AbortSignal} [signal]
  */
-export async function request(path, body, method) {
+export async function request(path, body, method, signal) {
   const init = body
     ? {
         method: method ?? "POST",
@@ -25,7 +26,7 @@ export async function request(path, body, method) {
     : method
       ? { method }
       : undefined;
-  const res = await fetch(path, init);
+  const res = await fetch(path, { ...init, signal });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const message =
@@ -75,8 +76,9 @@ export async function ensureChatbot(prefix) {
  * Sends `{ role, text }` turns to the chatbot and returns its raw reply text.
  * @param {string} chatbotId
  * @param {{ role: string, text: string }[]} turns
+ * @param {AbortSignal} [signal]
  */
-export async function askCompanion(chatbotId, turns) {
+export async function askCompanion(chatbotId, turns, signal) {
   const messages = turns.map(({ role, text }) => ({
     role,
     parts: [{ type: "text", text }],
@@ -84,6 +86,8 @@ export async function askCompanion(chatbotId, turns) {
   const { reply_text: reply, status } = await request(
     `/api/chatbots/${chatbotId}/chat`,
     { messages },
+    "POST",
+    signal,
   );
   if (!reply) throw new Error(`Chatbot status: ${status}`);
   return reply;

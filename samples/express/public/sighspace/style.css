@@ -323,13 +323,14 @@ body {
 }
 
 .expand-history-btn {
-  align-self: center;
-  padding: 0.18rem 0.72rem;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: 0.28rem 0.78rem;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: rgba(255, 255, 255, 0.04);
   color: var(--text-muted);
-  font-size: 0.72rem;
+  font-size: 0.74rem;
   cursor: pointer;
   transition: color 0.15s, background 0.15s, border-color 0.15s;
 }
@@ -574,7 +575,6 @@ body {
 }
 
 .voice-bar-right {
-  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 0.45rem;

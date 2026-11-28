@@ -11,7 +11,7 @@ Built at *Build Your Own AI Companion* (AI Tinkerers Tokyo × Perxona × +81 Bui
 
 - **Two companions.** Aya (warm, gentle) and Ren (steady, grounded), each a preloaded Perxona 3D avatar with lip-sync and emotion.
 - **Two modes.** *Just Vent* stays in your corner and listens; *Gentle Unpack* helps you talk it through and put things in perspective.
-- **Speak or type.** Always-standby voice input uses the browser's Web Speech API (`en-US`); the avatar answers aloud with word-synced reveal.
+- **Speak or type.** Adaptive voice-band VAD (`vad.js`) + ElevenLabs STT (`/api/elevenlabs/stt`) when `ELEVENLABS_API_KEY` is set (falling back to Web Speech API otherwise); the avatar answers aloud with word-synced reveal.
 - **Burden tags.** Quietly captures what you've talked through in the conversation inside Space Settings.
 - **Left Conversations Sidebar & `+ New Chat`.** Open **Chats** on the top-left to switch between past threads, delete individual chats, or start a **+ New Chat** without losing prior conversations.
 - **Procedural soundscapes.** Night Rain, Fireplace, Ocean Waves, Velvet Lounge, and Sleep Pad synthesized in Web Audio with voice-aware ducking.
@@ -52,15 +52,16 @@ If `ADMIN_TOKEN` is set (and always on Vercel), creating that chatbot needs the 
 
 ```text
 samples/express/
-├── server.mjs                 Express server: key serving, Connect proxy, /api/elevenlabs/tts
+├── server.mjs                 Express server: key serving, Connect proxy, /api/elevenlabs/tts & stt
 ├── public/
 │   ├── index.html             SighSpace page, served on /
 │   ├── sighspace/             SighSpace front end (plain ES modules, no build step)
 │   │   ├── app.js             state, DOM and event wiring
-│   │   ├── config.js          personas, prompt, breathing pacing
+│   │   ├── config.js          personas, prompt, copy
 │   │   ├── api.js             server requests and the companion chatbot
 │   │   ├── presenter.js       <sv-presenter> engine loading and playback
-│   │   ├── voice.js           ElevenLabs TTS with fallback
+│   │   ├── voice.js           ElevenLabs TTS & STT with fallback
+│   │   ├── vad.js             adaptive voice-band VAD & WAV capture
 │   │   ├── rain.js            Web Audio soundscapes
 │   │   ├── style.css
 │   │   └── PRD.md             product brief

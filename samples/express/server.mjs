@@ -1246,12 +1246,16 @@ function chatPayloadError(messages) {
     return "'messages' must be a non-empty array.";
   if (messages.length > CHAT_MAX_MESSAGES)
     return `'messages' must contain ${CHAT_MAX_MESSAGES} entries or fewer.`;
-  const totalChars = messages.reduce((sum, { content, parts }) => {
-    if (typeof content === "string") return sum + content.length;
-    if (content !== undefined)
-      return sum + JSON.stringify(content ?? "").length;
-    return sum + JSON.stringify(parts ?? "").length;
-  }, 0);
+  let totalChars = 0;
+  for (const message of messages) {
+    if (!message || typeof message !== "object" || Array.isArray(message)) {
+      return "Each entry in 'messages' must be an object.";
+    }
+    const { content, parts } = message;
+    if (typeof content === "string") totalChars += content.length;
+    else if (content !== undefined) totalChars += JSON.stringify(content ?? "").length;
+    else totalChars += JSON.stringify(parts ?? "").length;
+  }
   return totalChars > CHAT_MAX_TOTAL_CHARS
     ? `'messages' must total ${CHAT_MAX_TOTAL_CHARS} characters or fewer.`
     : null;
@@ -1297,13 +1301,13 @@ app.post("/api/chat", async (req, res) => {
     });
     return;
   }
-  const messages = req.body?.messages;
-  const invalid = chatPayloadError(messages);
-  if (invalid) {
-    res.status(400).json({ error: invalid });
-    return;
-  }
   try {
+    const messages = req.body?.messages;
+    const invalid = chatPayloadError(messages);
+    if (invalid) {
+      res.status(400).json({ error: invalid });
+      return;
+    }
     const payload = await requestLlmCompletion(messages);
     res.json(openAiCompatibleResponse(payload));
   } catch (err) {
@@ -1433,6 +1437,100 @@ app.post("/api/elevenlabs/tts", async (req, res) => {
     res.status(502).json({ error: "ElevenLabs upstream unreachable." });
   }
 });
+
+// ── ElevenLabs STT proxy (SighSpace) ───────────────────────────────────────
+const ELEVENLABS_STT_ALLOWED_MODELS = new Set([
+  "scribe_v1",
+  "scribe_v1_experimental",
+  "scribe_v2",
+]);
+const ELEVENLABS_STT_DEFAULT_MODEL = (() => {
+  const configured = process.env.ELEVENLABS_STT_MODEL;
+  if (!configured || ELEVENLABS_STT_ALLOWED_MODELS.has(configured)) {
+    return configured || "scribe_v1";
+  }
+  console.warn(
+    `ELEVENLABS_STT_MODEL=${configured} is not one of ${[...ELEVENLABS_STT_ALLOWED_MODELS].join(", ")}; using scribe_v1`,
+  );
+  return "scribe_v1";
+})();
+
+// POST /api/elevenlabs/stt  (raw audio/* body) → { text, language_code }
+// Keeps ELEVENLABS_API_KEY server-side. Without it the route answers 501.
+app.post(
+  "/api/elevenlabs/stt",
+  express.raw({ type: ["audio/*", "application/octet-stream"], limit: "5mb" }),
+  async (req, res) => {
+    const apiKey = process.env.ELEVENLABS_API_KEY;
+    if (!apiKey) {
+      res.status(501).json({
+        error:
+          "ELEVENLABS_API_KEY not configured. Set it in .env to enable ElevenLabs STT.",
+      });
+      return;
+    }
+
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+      res.status(400).json({ error: "Non-empty audio body is required." });
+      return;
+    }
+
+    const contentType = String(req.headers["content-type"] || "audio/wav")
+      .split(";")[0]
+      .trim();
+    const ext = contentType.includes("webm")
+      ? "webm"
+      : contentType.includes("ogg")
+        ? "ogg"
+        : contentType.includes("mpeg")
+          ? "mp3"
+          : "wav";
+
+    const form = new FormData();
+    form.append(
+      "file",
+      new Blob([req.body], { type: contentType }),
+      `utterance.${ext}`,
+    );
+    form.append("model_id", ELEVENLABS_STT_DEFAULT_MODEL);
+    form.append("tag_audio_events", "false");
+
+    try {
+      const upstream = await fetch(
+        `${ELEVENLABS_API_BASE_URL}/v1/speech-to-text`,
+        {
+          method: "POST",
+          headers: { "xi-api-key": apiKey },
+          body: form,
+          signal: AbortSignal.timeout(20_000),
+        },
+      );
+
+      if (!upstream.ok) {
+        const detail = await upstream.text().catch(() => "");
+        console.error(
+          `POST /api/elevenlabs/stt → ${upstream.status}: ${formatLogText(detail.slice(0, 200))}`,
+        );
+        res.status(upstream.status === 429 ? 429 : 502).json({
+          error: "ElevenLabs STT request failed.",
+        });
+        return;
+      }
+
+      const data = await upstream.json().catch(() => ({}));
+      res.json({
+        text: typeof data?.text === "string" ? data.text.trim() : "",
+        language_code:
+          typeof data?.language_code === "string" ? data.language_code : null,
+      });
+    } catch (err) {
+      console.error(
+        `POST /api/elevenlabs/stt → 502: ${formatLogText(err.message)}`,
+      );
+      res.status(502).json({ error: "ElevenLabs upstream unreachable." });
+    }
+  },
+);
 
 // ── Start ──────────────────────────────────────────────────────────────────
 

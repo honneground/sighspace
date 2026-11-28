@@ -41,10 +41,10 @@ async function measureAudioDurationMs(audio) {
  * `cache`, the same line is fetched only once per page load.
  * @param {string} text
  * @param {string} voiceId
- * @param {{ cache?: boolean, modelId?: string }} [options]
+ * @param {{ cache?: boolean, modelId?: string, signal?: AbortSignal }} [options]
  * @returns {Promise<ArrayBuffer | null>}
  */
-async function fetchAudio(text, voiceId, { cache: useCache = false, modelId } = {}) {
+async function fetchAudio(text, voiceId, { cache: useCache = false, modelId, signal } = {}) {
   if (!enabled) return null;
   const key = `${voiceId}::${modelId || "default"}::${text}`;
   if (useCache && cache.has(key)) return cache.get(key).slice(0);
@@ -53,6 +53,7 @@ async function fetchAudio(text, voiceId, { cache: useCache = false, modelId } = 
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text, voiceId, ...(modelId ? { modelId } : {}) }),
+      signal,
     });
     if (!res.ok) return null;
     const buf = await res.arrayBuffer();
@@ -60,7 +61,9 @@ async function fetchAudio(text, voiceId, { cache: useCache = false, modelId } = 
     if (useCache) cache.set(key, buf.slice(0));
     return buf;
   } catch (err) {
-    console.warn("ElevenLabs TTS failed, using Perxona voice fallback:", err);
+    if (!signal?.aborted) {
+      console.warn("ElevenLabs TTS failed, using Perxona voice fallback:", err);
+    }
     return null;
   }
 }
@@ -90,6 +93,7 @@ export async function preload(voiceId, texts, shouldStop) {
  *   intensity?: import('@perxona/presenter-types').PresentationIntensity,
  *   cache?: boolean,
  *   modelId?: string,
+ *   signal?: AbortSignal,
  *   onVoiceStart?: (info?: { durationMs: number | null }) => void,
  * }} [options]
  * @returns {Promise<ArrayBuffer | null>}
@@ -97,15 +101,42 @@ export async function preload(voiceId, texts, shouldStop) {
 export async function speak(
   text,
   voiceId,
-  { emotion = "caring", intensity = "neutral", cache = false, modelId, onVoiceStart } = {},
+  { emotion = "caring", intensity = "neutral", cache = false, modelId, signal, onVoiceStart } = {},
 ) {
-  const audio = await fetchAudio(text, voiceId, { cache, modelId });
+  const audio = await fetchAudio(text, voiceId, { cache, modelId, signal });
+  if (signal?.aborted) return null;
   const durationMs = await measureAudioDurationMs(audio);
   const { withAudio } = await presentAndWaitForStart(
     text,
     { emotion, intensity },
     audio,
     onVoiceStart ? () => onVoiceStart({ durationMs }) : undefined,
+    signal,
   );
   return withAudio ? audio : null;
+}
+
+/**
+ * Sends recorded audio (e.g. 16kHz WAV from vad.js) to POST /api/elevenlabs/stt
+ * and returns the recognized text, or "" if STT is unavailable or fails.
+ * @param {Blob} audioBlob
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<string>}
+ */
+export async function transcribeAudio(audioBlob, signal) {
+  if (!enabled || !audioBlob || !audioBlob.size) return "";
+  try {
+    const res = await fetch("/api/elevenlabs/stt", {
+      method: "POST",
+      headers: { "Content-Type": audioBlob.type || "audio/wav" },
+      body: audioBlob,
+      signal,
+    });
+    if (!res.ok) return "";
+    const data = await res.json().catch(() => ({}));
+    return typeof data?.text === "string" ? data.text.trim() : "";
+  } catch (err) {
+    if (!signal?.aborted) console.warn("ElevenLabs STT failed:", err);
+    return "";
+  }
 }

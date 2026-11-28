@@ -44,8 +44,10 @@ import {
   elevenLabsEnabled,
   setElevenLabsEnabled,
   speak,
+  transcribeAudio,
 } from "./voice.js";
 import { createAmbient } from "./rain.js";
+import { createVadRecorder } from "./vad.js";
 
 const $ = (s) => document.querySelector(s);
 
@@ -88,6 +90,7 @@ const el = {
   micBtn: /** @type {HTMLButtonElement | null} */ ($("#mic-btn")),
   micLabel: $("#mic-label"),
   asrInterim: $("#asr-interim"),
+  repeatBtn: /** @type {HTMLButtonElement | null} */ ($("#repeat-btn")),
   interruptBtn: /** @type {HTMLButtonElement | null} */ ($("#interrupt-btn")),
   typeToggleBtn: /** @type {HTMLButtonElement | null} */ (
     $("#type-toggle-btn")
@@ -143,7 +146,6 @@ const state = {
   handsFree: false,
   chatbotId: null,
   stageReady: false,
-  session: 0,
   busy: false,
   micActive: false,
   avatarTalking: false,
@@ -151,6 +153,7 @@ const state = {
 
 let config = null;
 let chatbotPromise = null;
+let threadController = new AbortController();
 let bgPreloadStarted = false;
 /** @type {{ finish: () => void, cancel: () => void } | null} */
 let activeReveal = null;
@@ -478,10 +481,11 @@ async function ensureChatbotId() {
   return chatbotPromise;
 }
 
-async function ensureStageAndSession() {
+async function ensureStageAndSession(signal) {
   if (!config) throw new Error("Booth is still connecting.");
   if (!state.stageReady) {
     await initPersona(config.connectKey, persona());
+    signal.throwIfAborted();
     state.stageReady = true;
     el.stageLoading.hidden = true;
     syncAllPersonaBadges();
@@ -505,6 +509,23 @@ function autoResizeInput() {
     el.ventInput.scrollHeight > 112 ? "auto" : "hidden";
 }
 
+function getLastAssistantLine() {
+  for (let i = state.messages.length - 1; i >= 0; i--) {
+    const m = state.messages[i];
+    if (m.role === "assistant" && m.text.trim() && m.text !== "…") {
+      return m.text;
+    }
+  }
+  return "";
+}
+
+function syncRepeatButton() {
+  if (!el.repeatBtn) return;
+  const line = getLastAssistantLine();
+  el.repeatBtn.hidden = !line;
+  el.repeatBtn.disabled = !line || state.busy;
+}
+
 function renderChatDock({ keepLiveBubble = false } = {}) {
   const total = state.messages.length;
   if (total === 0) {
@@ -514,6 +535,7 @@ function renderChatDock({ keepLiveBubble = false } = {}) {
     if (el.expandHistoryBtn) el.expandHistoryBtn.hidden = true;
     el.chatLog.hidden = true;
     el.chatLog.replaceChildren();
+    syncRepeatButton();
     return;
   }
 
@@ -557,6 +579,7 @@ function renderChatDock({ keepLiveBubble = false } = {}) {
   } else {
     el.chatLog.hidden = true;
   }
+  syncRepeatButton();
 }
 
 /**
@@ -642,7 +665,7 @@ const afterGreetingReveal = () => {
 
 async function replayLatestAssistantLine(line) {
   if (!state.stageReady) return;
-  const session = state.session;
+  const { signal } = threadController;
   renderChatDock();
   el.latestBubble.hidden = false;
   el.latestBubble.className = "latest-bubble is-assistant is-typing";
@@ -652,8 +675,9 @@ async function replayLatestAssistantLine(line) {
   try {
     await sayAs(line, {
       cache: true,
+      signal,
       onVoiceStart: (info) => {
-        if (session !== state.session) return;
+        if (signal.aborted) return;
         revealed = true;
         startWordReveal(
           el.latestBubble,
@@ -666,7 +690,7 @@ async function replayLatestAssistantLine(line) {
   } catch (err) {
     console.warn("Resume line voice skipped:", err);
   } finally {
-    if (session === state.session && !revealed) {
+    if (!signal.aborted && !revealed) {
       renderChatDock();
       startBackgroundPreloadOnce();
     }
@@ -675,7 +699,7 @@ async function replayLatestAssistantLine(line) {
 
 async function speakOpener(opener) {
   if (state.turn > 0 || !state.stageReady) return;
-  const session = state.session;
+  const { signal } = threadController;
   const openerMsg = { role: /** @type {const} */ ("assistant"), text: "…" };
   state.messages = [openerMsg];
   state.history = [
@@ -695,8 +719,9 @@ async function speakOpener(opener) {
   try {
     await sayAs(opener, {
       cache: true,
+      signal,
       onVoiceStart: (info) => {
-        if (session !== state.session || state.turn > 0) return;
+        if (signal.aborted || state.turn > 0) return;
         revealed = true;
         openerMsg.text = opener;
         startWordReveal(
@@ -710,14 +735,14 @@ async function speakOpener(opener) {
   } catch (err) {
     console.warn("Opener voice skipped:", err);
   } finally {
-    if (session === state.session && state.turn === 0) {
+    if (!signal.aborted && state.turn === 0) {
       openerMsg.text = opener;
       if (!revealed) {
         renderChatDock();
         startBackgroundPreloadOnce();
       }
       persistActiveThread();
-    } else if (!revealed) {
+    } else if (!signal.aborted && !revealed) {
       startBackgroundPreloadOnce();
     }
   }
@@ -730,6 +755,7 @@ async function speakOpener(opener) {
  * only after this greeting completes.
  */
 async function startBootGreeting() {
+  const { signal } = threadController;
   // Ensure first real interaction unlocks audio if autoplay was restricted.
   const unlockOnGesture = () => {
     window.removeEventListener("pointerdown", unlockOnGesture, { capture: true });
@@ -743,6 +769,7 @@ async function startBootGreeting() {
     unlockAudio(),
     new Promise((resolve) => setTimeout(resolve, 150)),
   ]);
+  if (signal.aborted) return;
 
   const lastAssistant = [...state.messages]
     .reverse()
@@ -794,6 +821,7 @@ function setControlsBusy(busy) {
   for (const control of [el.ventInput, el.sendBtn]) {
     if (control) control.disabled = busy;
   }
+  syncRepeatButton();
 }
 
 // ── Drawers (History & Space Settings) ─────────────────────────────────────
@@ -869,6 +897,7 @@ function syncSettingsSelections() {
 
 async function switchToPersona(id, { speakOnEmpty = true } = {}) {
   if (!PERSONAS[id] || !config) return;
+  const { signal } = threadController;
   state.personaId = id;
   syncSettingsSelections();
   updateHeaderLabels();
@@ -877,10 +906,11 @@ async function switchToPersona(id, { speakOnEmpty = true } = {}) {
   if (isPersonaReady(id)) {
     setActivePersona(id);
     await unlockPersonaAudio(id);
+    if (state.personaId !== id) return;
     state.stageReady = true;
     el.stageLoading.hidden = true;
     syncAllPersonaBadges();
-    if (speakOnEmpty && state.turn === 0) {
+    if (!signal.aborted && speakOnEmpty && state.turn === 0) {
       await speakOpener(pickRandomOpening(persona()));
     }
     maybeScheduleStandby(300);
@@ -897,10 +927,11 @@ async function switchToPersona(id, { speakOnEmpty = true } = {}) {
     if (state.personaId !== id) return;
     setActivePersona(id);
     await unlockPersonaAudio(id);
+    if (state.personaId !== id) return;
     state.stageReady = true;
     el.stageLoading.hidden = true;
     syncAllPersonaBadges();
-    if (speakOnEmpty && state.turn === 0) {
+    if (!signal.aborted && speakOnEmpty && state.turn === 0) {
       await speakOpener(pickRandomOpening(persona()));
     }
     maybeScheduleStandby(300);
@@ -923,7 +954,9 @@ el.personaGrid.addEventListener("click", async (e) => {
   stopListeningForSwitch();
   bargeIn();
 
+  const { signal } = threadController;
   await switchToPersona(id, { speakOnEmpty: true });
+  if (signal.aborted || state.personaId !== id) return;
   savePrefs();
   persistActiveThread();
 });
@@ -940,7 +973,37 @@ el.modeGrid.addEventListener("click", (e) => {
   persistActiveThread();
 });
 
-el.threadList?.addEventListener("click", async (e) => {
+function cancelThreadWork() {
+  threadController.abort();
+  threadController = new AbortController();
+  stopListeningForSwitch();
+  bargeIn();
+  setActiveThinking(false);
+  setControlsBusy(false);
+  setChatStatus("");
+}
+
+/** @param {ThreadRecord} thread */
+function openThread(thread) {
+  cancelThreadWork();
+  const prevPersona = state.personaId;
+  applyThreadRecord(thread);
+  saveThreadsToStorage();
+  syncSettingsSelections();
+  updateHeaderLabels();
+  updateVoiceBadge();
+  renderBurdens();
+  renderChatDock();
+  renderThreadList();
+
+  if (state.personaId !== prevPersona) {
+    switchToPersona(state.personaId, { speakOnEmpty: false });
+  } else if (state.stageReady) {
+    maybeScheduleStandby(300);
+  }
+}
+
+el.threadList?.addEventListener("click", (e) => {
   const target = e.target instanceof Element ? e.target : null;
   const delId = target?.closest("[data-delete-thread-id]")?.getAttribute(
     "data-delete-thread-id",
@@ -949,19 +1012,11 @@ el.threadList?.addEventListener("click", async (e) => {
     state.threads = state.threads.filter((t) => t.id !== delId);
     if (delId === state.activeThreadId) {
       if (state.threads[0]) {
-        const next = state.threads[0];
-        applyThreadRecord(next);
-        saveThreadsToStorage();
-        syncSettingsSelections();
-        updateHeaderLabels();
-        updateVoiceBadge();
-        renderBurdens();
-        renderChatDock();
-        renderThreadList();
-        await switchToPersona(state.personaId, { speakOnEmpty: false });
+        kickGestureAudio();
+        openThread(state.threads[0]);
       } else {
-        saveThreadsToStorage();
         startNewChat();
+        saveThreadsToStorage();
       }
     } else {
       saveThreadsToStorage();
@@ -979,21 +1034,7 @@ el.threadList?.addEventListener("click", async (e) => {
 
   kickGestureAudio();
   closeHistoryDrawer();
-  stopListeningForSwitch();
-  bargeIn();
-
-  const prevPersona = state.personaId;
-  applyThreadRecord(found);
-  syncSettingsSelections();
-  updateHeaderLabels();
-  updateVoiceBadge();
-  renderBurdens();
-  renderChatDock();
-  renderThreadList();
-
-  if (state.personaId !== prevPersona) {
-    await switchToPersona(state.personaId, { speakOnEmpty: false });
-  }
+  openThread(found);
 });
 
 // ── Venting ────────────────────────────────────────────────────────────────
@@ -1021,6 +1062,7 @@ function beginPendingAssistantTurn(userText) {
 async function submitVent(rawText) {
   const text = rawText.trim();
   if (!text || state.busy) return;
+  const { signal } = threadController;
 
   kickGestureAudio();
   if (state.avatarTalking) bargeIn();
@@ -1037,42 +1079,53 @@ async function submitVent(rawText) {
   state.history.push({ role: "user", text: tagged(text) });
 
   try {
-    await ensureStageAndSession();
+    await ensureStageAndSession(signal);
+    if (signal.aborted) return;
     const raw = await askCompanion(
       state.chatbotId,
       state.history.slice(-HISTORY_WINDOW),
+      signal,
     );
+    if (signal.aborted) return;
     state.history.push({ role: "assistant", text: raw });
     const parsed = parseCompanionReply(raw);
     setActiveThinking(false);
 
     let revealed = false;
     await sayAs(parsed.reply, {
+      cache: true,
       emotion: parsed.emotion,
       intensity: parsed.intensity,
+      signal,
       onVoiceStart: (info) => {
+        if (signal.aborted) return;
         revealed = true;
         bubble.reveal(parsed.reply, info?.durationMs);
         addBurdenChip(parsed.burdenTag);
         persistActiveThread();
+        syncRepeatButton();
       },
     });
-    if (!revealed) {
+    if (!signal.aborted && !revealed) {
       bubble.reveal(parsed.reply, null);
       addBurdenChip(parsed.burdenTag);
       persistActiveThread();
+      syncRepeatButton();
     }
   } catch (err) {
+    if (signal.aborted) return;
     setActiveThinking(false);
     state.history.pop();
     bubble.discard();
     const message = failMessage(err, config?.subscriptionUrl);
     setChatStatus(message);
   } finally {
-    setControlsBusy(false);
-    startBackgroundPreloadOnce();
-    if (state.typingOpen) el.ventInput?.focus();
-    else maybeScheduleStandby(350);
+    if (!signal.aborted) {
+      setControlsBusy(false);
+      startBackgroundPreloadOnce();
+      if (state.typingOpen) el.ventInput?.focus();
+      else maybeScheduleStandby(350);
+    }
   }
 }
 
@@ -1098,7 +1151,11 @@ el.typeToggleBtn?.addEventListener("click", () => {
   el.typeToggleBtn?.setAttribute("aria-expanded", String(state.typingOpen));
   if (state.typingOpen) {
     clearStandbyTimer();
-    if (activeRecognition) activeRecognition.stop();
+    if (usingVad()) {
+      stopListeningForSwitch();
+    } else if (activeRecognition) {
+      activeRecognition.stop();
+    }
     autoResizeInput();
     el.ventInput?.focus();
   } else {
@@ -1113,6 +1170,14 @@ function setAvatarTalking(talking) {
   syncMicUI();
 }
 
+el.repeatBtn?.addEventListener("click", async () => {
+  const line = getLastAssistantLine();
+  if (!line || state.busy) return;
+  kickGestureAudio();
+  bargeIn();
+  await replayLatestAssistantLine(line);
+});
+
 el.interruptBtn?.addEventListener("click", () => {
   bargeIn();
   maybeScheduleStandby(250);
@@ -1121,8 +1186,12 @@ el.interruptBtn?.addEventListener("click", () => {
 onPerformanceChange({
   onStart: () => {
     setAvatarTalking(true);
-    if (state.handsFree && ambient.isHeadphonesMode()) {
-      maybeScheduleStandby(150);
+    if (activeRecognition) {
+      try {
+        activeRecognition.stop();
+      } catch {
+        /* ignore */
+      }
     }
   },
   onFinished: () => {
@@ -1143,17 +1212,23 @@ window.addEventListener("keydown", (e) => {
   e.preventDefault();
   kickGestureAudio();
   bargeIn();
-  if (SpeechRecognition) {
+  if (usingVad() || SpeechRecognition) {
     state.handsFree = true;
-    startRecognition();
+    maybeScheduleStandby(0);
   }
 });
 
-// ── Always-Standby ASR Voice Input + Voice Barge-In ────────────────────────
+// ── Always-Standby ASR (Adaptive VAD + ElevenLabs STT, Web Speech fallback)
 const SpeechRecognition =
   /** @type {any} */ (window).SpeechRecognition ||
   /** @type {any} */ (window).webkitSpeechRecognition;
 let activeRecognition = null;
+/** @type {ReturnType<typeof createVadRecorder> | null} */
+let vad = null;
+let vadStarting = false;
+
+const usingVad = () =>
+  elevenLabsEnabled() && Boolean(navigator.mediaDevices?.getUserMedia);
 
 function clearStandbyTimer() {
   if (standbyTimer !== null) {
@@ -1164,13 +1239,18 @@ function clearStandbyTimer() {
 
 function stopListeningForSwitch() {
   clearStandbyTimer();
-  if (activeRecognition) {
+  const recorder = vad;
+  vad = null;
+  recorder?.stop();
+  const recognition = activeRecognition;
+  activeRecognition = null;
+  if (recognition) {
     try {
-      activeRecognition.abort?.();
+      if (typeof recognition.abort === "function") recognition.abort();
+      else recognition.stop();
     } catch {
-      activeRecognition.stop();
+      /* An already stopped recognizer can still emit a late event. */
     }
-    activeRecognition = null;
   }
   setListening(false);
 }
@@ -1188,9 +1268,15 @@ function syncMicUI() {
     el.micBtn.setAttribute("aria-label", "Pause microphone");
     el.micBtn.setAttribute("title", "Listening — tap to pause mic");
   } else if (state.handsFree) {
-    el.micLabel.textContent = state.avatarTalking ? "Standby" : "Resuming…";
+    el.micLabel.textContent =
+      usingVad() || state.avatarTalking ? "Standby" : "Resuming…";
     el.micBtn.setAttribute("aria-label", "Pause hands-free microphone");
-    el.micBtn.setAttribute("title", "Always-standby active — tap to pause");
+    el.micBtn.setAttribute(
+      "title",
+      usingVad()
+        ? "Adaptive voice detection ready — tap to pause"
+        : "Always-standby active — tap to pause",
+    );
   } else {
     el.micLabel.textContent = "Tap to speak";
     el.micBtn.setAttribute("aria-label", "Start hands-free speaking");
@@ -1209,13 +1295,96 @@ function setListening(listening) {
   }
 }
 
+function ensureVadInstance() {
+  if (vad) return vad;
+  let transcribing = false;
+  const recorder = createVadRecorder({
+    canStartSpeech: () =>
+      vad === recorder &&
+      !transcribing &&
+      state.handsFree &&
+      state.stageReady &&
+      !state.busy &&
+      !state.typingOpen &&
+      !state.avatarTalking,
+    onSpeechStart: () => {
+      if (vad !== recorder) return;
+      setChatStatus("");
+      setListening(true);
+    },
+    onSpeechEnd: async (wavBlob) => {
+      if (vad !== recorder) return;
+      setListening(false);
+      if (!state.handsFree || state.busy || state.typingOpen) return;
+      const { signal } = threadController;
+      transcribing = true;
+      if (el.asrInterim) {
+        el.asrInterim.textContent = "Transcribing…";
+        el.asrInterim.hidden = false;
+      }
+      const text = await transcribeAudio(wavBlob, signal);
+      transcribing = false;
+      if (vad !== recorder || signal.aborted) return;
+      if (el.asrInterim) {
+        el.asrInterim.hidden = true;
+        el.asrInterim.textContent = "";
+      }
+      const hasWords = text.replace(/[^\p{L}\p{N}]/gu, "").length >= 2;
+      if (hasWords) {
+        submitVent(text);
+      } else {
+        syncMicUI();
+      }
+    },
+    onError: () => {
+      if (vad !== recorder) return;
+      state.handsFree = false;
+      setListening(false);
+      setChatStatus(
+        "Microphone access is blocked. Check browser permissions or tap ⌨ to type.",
+      );
+    },
+  });
+  vad = recorder;
+  return vad;
+}
+
+async function ensureVadStarted() {
+  if (!usingVad() || !state.handsFree || state.typingOpen || vadStarting) {
+    return;
+  }
+  const recorder = ensureVadInstance();
+  if (recorder.isRunning()) {
+    syncMicUI();
+    return;
+  }
+  vadStarting = true;
+  try {
+    await recorder.start();
+    if (vad !== recorder) return;
+    ambient.refreshAudioDevices();
+    syncMicUI();
+  } catch {
+    if (vad === recorder) {
+      state.handsFree = false;
+      setListening(false);
+    }
+  } finally {
+    vadStarting = false;
+    if (vad !== recorder) {
+      recorder.stop();
+      maybeScheduleStandby(0);
+    }
+  }
+}
+
 function canListenNow() {
   return (
     Boolean(SpeechRecognition) &&
     state.handsFree &&
     !state.micActive &&
     !activeRecognition &&
-    (!state.avatarTalking || ambient.isHeadphonesMode()) &&
+    !state.avatarTalking &&
     !state.busy &&
     !state.typingOpen
   );
@@ -1223,6 +1392,14 @@ function canListenNow() {
 
 function maybeScheduleStandby(delayMs = 300) {
   clearStandbyTimer();
+  if (usingVad()) {
+    if (state.handsFree && !state.typingOpen) {
+      ensureVadStarted();
+    } else {
+      syncMicUI();
+    }
+    return;
+  }
   if (!canListenNow()) {
     syncMicUI();
     return;
@@ -1237,7 +1414,7 @@ function startRecognition() {
   if (
     !SpeechRecognition ||
     activeRecognition ||
-    (state.avatarTalking && !ambient.isHeadphonesMode()) ||
+    state.avatarTalking ||
     state.busy
   ) {
     return;
@@ -1253,6 +1430,7 @@ function startRecognition() {
   setListening(true);
 
   rec.onresult = (event) => {
+    if (activeRecognition !== rec) return;
     let interim = "";
     for (let i = event.resultIndex; i < event.results.length; i++) {
       const t = event.results[i][0].transcript;
@@ -1260,9 +1438,6 @@ function startRecognition() {
       else interim += t;
     }
     const preview = `${finalTranscript}${interim}`.trim();
-    if (state.avatarTalking && preview.length >= 2) {
-      bargeIn();
-    }
     if (el.asrInterim) {
       el.asrInterim.textContent = preview;
       el.asrInterim.hidden = !preview;
@@ -1270,6 +1445,7 @@ function startRecognition() {
   };
 
   rec.onerror = (event) => {
+    if (activeRecognition !== rec) return;
     if (
       event.error === "not-allowed" ||
       event.error === "service-not-allowed" ||
@@ -1284,6 +1460,7 @@ function startRecognition() {
   };
 
   rec.onend = () => {
+    if (activeRecognition !== rec) return;
     activeRecognition = null;
     setListening(false);
     const spoken = finalTranscript.trim();
@@ -1303,26 +1480,19 @@ function startRecognition() {
   }
 }
 
-if (!SpeechRecognition) {
-  if (el.micBtn) el.micBtn.hidden = true;
-  state.typingOpen = true;
-  el.ventForm.hidden = false;
-} else {
-  el.micBtn?.addEventListener("click", () => {
-    kickGestureAudio();
-    setChatStatus("");
+el.micBtn?.addEventListener("click", () => {
+  kickGestureAudio();
+  setChatStatus("");
 
-    if (activeRecognition || state.handsFree) {
+  if (usingVad()) {
+    if (state.handsFree) {
       if (state.avatarTalking) {
         bargeIn();
-        state.handsFree = true;
-        startRecognition();
+        ensureVadStarted();
         return;
       }
       state.handsFree = false;
-      clearStandbyTimer();
-      activeRecognition?.stop();
-      syncMicUI();
+      stopListeningForSwitch();
       return;
     }
 
@@ -1333,20 +1503,43 @@ if (!SpeechRecognition) {
     }
     state.handsFree = true;
     bargeIn();
-    startRecognition();
-  });
-}
+    ensureVadStarted();
+    return;
+  }
+
+  if (!SpeechRecognition) return;
+
+  if (activeRecognition || state.handsFree) {
+    if (state.avatarTalking) {
+      bargeIn();
+      state.handsFree = true;
+      startRecognition();
+      return;
+    }
+    state.handsFree = false;
+    clearStandbyTimer();
+    activeRecognition?.stop();
+    syncMicUI();
+    return;
+  }
+
+  if (state.typingOpen) {
+    state.typingOpen = false;
+    el.ventForm.hidden = true;
+    el.typeToggleBtn?.setAttribute("aria-expanded", "false");
+  }
+  state.handsFree = true;
+  bargeIn();
+  startRecognition();
+});
 
 // ── New Chat / Reset ───────────────────────────────────────────────────────
 function startNewChat() {
   kickGestureAudio();
   closeMenu();
   closeHistoryDrawer();
-  stopListeningForSwitch();
-  bargeIn();
-  setActiveThinking(false);
+  cancelThreadWork();
 
-  state.session += 1;
   state.activeThreadId = makeThreadId();
   state.activeThreadCreatedAt = Date.now();
   state.turn = 0;
@@ -1355,10 +1548,8 @@ function startNewChat() {
   state.messages = [];
   state.historyExpanded = false;
 
-  setChatStatus("");
   renderBurdens();
   renderThreadList();
-  setControlsBusy(false);
 
   if (state.stageReady) {
     speakOpener(pickRandomOpening(persona()));
@@ -1395,6 +1586,12 @@ for (const btn of [
     config = { ...cfg, connectKey: connect_key };
     setElevenLabsEnabled(config.elevenlabs);
     updateVoiceBadge();
+
+    if (!usingVad() && !SpeechRecognition) {
+      if (el.micBtn) el.micBtn.hidden = true;
+      state.typingOpen = true;
+      el.ventForm.hidden = false;
+    }
 
     if (config.mock) {
       showStageFailure("Mock mode cannot run the 3D presenter.");

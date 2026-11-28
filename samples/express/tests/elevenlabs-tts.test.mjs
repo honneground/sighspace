@@ -34,6 +34,15 @@ describe("POST /api/elevenlabs/tts", () => {
       });
       assert.equal(res.status, 501);
     });
+
+    it("returns 501 on POST /api/elevenlabs/stt", async () => {
+      const res = await fetch(`${server.url}/api/elevenlabs/stt`, {
+        method: "POST",
+        headers: { "Content-Type": "audio/wav" },
+        body: Buffer.from("RIFF"),
+      });
+      assert.equal(res.status, 501);
+    });
   });
 
   describe("when ELEVENLABS_API_KEY is configured", () => {
@@ -48,11 +57,23 @@ describe("POST /api/elevenlabs/tts", () => {
         const chunks = [];
         req.on("data", (c) => chunks.push(c));
         req.on("end", () => {
+          const buf = Buffer.concat(chunks);
+          const isStt = req.url?.startsWith("/v1/speech-to-text");
           received.push({
             url: req.url,
             key: req.headers["xi-api-key"],
-            body: JSON.parse(Buffer.concat(chunks).toString("utf8")),
+            body: isStt ? buf.toString("latin1") : JSON.parse(buf.toString("utf8")),
           });
+          if (isStt) {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({
+                text: "I failed my exam today.",
+                language_code: "eng",
+              }),
+            );
+            return;
+          }
           res.writeHead(200, { "Content-Type": "audio/mpeg" });
           res.end(Buffer.from("FAKE_MP3_BYTES"));
         });
@@ -104,6 +125,31 @@ describe("POST /api/elevenlabs/tts", () => {
       assert.equal(received.length, 1);
       assert.equal(received[0].key, "test-el-key");
       assert.match(received[0].url, /TX3LPaxmHKxFdv7VOQHJ/);
+    });
+
+    it("rejects empty audio on POST /api/elevenlabs/stt with 400", async () => {
+      const res = await fetch(`${server.url}/api/elevenlabs/stt`, {
+        method: "POST",
+        headers: { "Content-Type": "audio/wav" },
+        body: Buffer.alloc(0),
+      });
+      assert.equal(res.status, 400);
+    });
+
+    it("forwards valid WAV audio to ElevenLabs STT and returns transcribed text", async () => {
+      const res = await fetch(`${server.url}/api/elevenlabs/stt`, {
+        method: "POST",
+        headers: { "Content-Type": "audio/wav" },
+        body: Buffer.from("RIFF_FAKE_WAV"),
+      });
+      assert.equal(res.status, 200);
+      const body = await res.json();
+      assert.equal(body.text, "I failed my exam today.");
+      assert.equal(body.language_code, "eng");
+      const last = received[received.length - 1];
+      assert.equal(last.url, "/v1/speech-to-text");
+      assert.equal(last.key, "test-el-key");
+      assert.match(last.body, /RIFF_FAKE_WAV/);
     });
   });
 });
