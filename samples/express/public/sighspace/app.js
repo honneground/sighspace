@@ -9,6 +9,7 @@
  */
 
 import {
+  DEMO_CONVERSATION,
   EMPTY_BURDENS_TEXT,
   HISTORY_WINDOW,
   LEGACY_SESSION_KEY,
@@ -109,6 +110,7 @@ const el = {
   menuDrawer: $("#menu-drawer"),
   menuCloseBtn: $("#menu-close-btn"),
   menuResetBtn: $("#menu-reset-btn"),
+  demoModeBtn: $("#demo-mode-btn"),
   personaGrid: $("#persona-grid"),
   modeGrid: $("#mode-grid"),
   voiceBadge: $("#voice-badge"),
@@ -190,6 +192,8 @@ const ambient = createAmbient({
 
 // ── Multi-Thread Local Storage Persistence ─────────────────────────────────
 const PREFS_STORAGE_KEY = "sighspace_prefs_v1";
+const DEMO_THREAD_ID = "demo-conversation";
+const DEMO_THREAD_TITLE = "Demo conversation";
 
 function savePrefs() {
   try {
@@ -231,12 +235,16 @@ function formatStartTimeTitle(ts) {
 }
 
 function saveThreadsToStorage() {
+  let conversations = 0;
+  state.threads = state.threads.filter(
+    (thread) => thread.id === DEMO_THREAD_ID || ++conversations <= MAX_THREADS,
+  );
   try {
     localStorage.setItem(
       THREADS_STORAGE_KEY,
       JSON.stringify({
         activeThreadId: state.activeThreadId,
-        threads: state.threads.slice(0, MAX_THREADS),
+        threads: state.threads,
       }),
     );
   } catch {
@@ -255,7 +263,9 @@ function persistActiveThread() {
   state.activeThreadCreatedAt = createdAt;
   const record = {
     id: state.activeThreadId,
-    title: formatStartTimeTitle(createdAt),
+    title: state.activeThreadId === DEMO_THREAD_ID
+      ? DEMO_THREAD_TITLE
+      : formatStartTimeTitle(createdAt),
     createdAt,
     updatedAt: Date.now(),
     personaId: state.personaId,
@@ -272,9 +282,6 @@ function persistActiveThread() {
     state.threads.unshift(record);
   }
   state.threads.sort((a, b) => b.updatedAt - a.updatedAt);
-  if (state.threads.length > MAX_THREADS) {
-    state.threads.length = MAX_THREADS;
-  }
   saveThreadsToStorage();
   renderThreadList();
 }
@@ -348,7 +355,7 @@ function applyThreadRecord(thread) {
     : [];
   state.history = Array.isArray(thread.history) ? [...thread.history] : [];
   state.messages = Array.isArray(thread.messages) ? [...thread.messages] : [];
-  state.historyExpanded = false;
+  state.historyExpanded = thread.id === DEMO_THREAD_ID;
 }
 
 function formatThreadTime(ts) {
@@ -383,9 +390,9 @@ function renderThreadList() {
       mainBtn.className = "thread-main";
       mainBtn.dataset.threadId = thread.id;
 
-      const displayTitle = formatStartTimeTitle(
-        thread.createdAt ?? thread.updatedAt ?? Date.now(),
-      );
+      const displayTitle = thread.id === DEMO_THREAD_ID
+        ? DEMO_THREAD_TITLE
+        : formatStartTimeTitle(thread.createdAt ?? thread.updatedAt ?? Date.now());
       const title = document.createElement("span");
       title.className = "thread-title";
       title.textContent = displayTitle;
@@ -1015,6 +1022,37 @@ function openThread(thread) {
     maybeScheduleStandby(300);
   }
 }
+
+el.demoModeBtn?.addEventListener("click", () => {
+  let demo = state.threads.find((thread) => thread.id === DEMO_THREAD_ID);
+  if (!demo) {
+    const now = Date.now();
+    const messages = DEMO_CONVERSATION.map((message) => ({ ...message }));
+    let turn = 0;
+    const history = messages.map(({ role, text }) => ({
+      role,
+      text: role === "user"
+        ? tagged(text, ++turn)
+        : JSON.stringify({ reply: text, emotion: "caring", intensity: "neutral", burden_tag: "" }),
+    }));
+    demo = {
+      id: DEMO_THREAD_ID,
+      title: DEMO_THREAD_TITLE,
+      createdAt: now,
+      updatedAt: now,
+      personaId: state.personaId,
+      mode: state.mode,
+      turn,
+      burdens: [],
+      history,
+      messages,
+    };
+    state.threads.unshift(demo);
+  }
+  closeMenu();
+  state.handsFree = false;
+  openThread(demo);
+});
 
 el.threadList?.addEventListener("click", (e) => {
   const target = e.target instanceof Element ? e.target : null;

@@ -63,6 +63,34 @@ export const MODE_LABELS = {
   unpack: "Gentle Unpack",
 };
 
+/** @type {Array<{ role: "user" | "assistant", text: string }>} */
+export const DEMO_CONVERSATION = [
+  {
+    role: "user",
+    text: "I froze during a project update today. I keep replaying the room going quiet.",
+  },
+  {
+    role: "assistant",
+    text: "That silence would stick with me too. Was it the moment you lost your place that bothered you most, or what you imagined everyone was thinking afterward?",
+  },
+  {
+    role: "user",
+    text: "What they were thinking. My manager asked me to send the numbers later, and I heard it as proof that I'd blown the whole thing.",
+  },
+  {
+    role: "assistant",
+    text: "You know your manager asked for the numbers. The idea that they'd written you off is what your mind filled in afterward. Did you get a chance to send the update?",
+  },
+  {
+    role: "user",
+    text: "I did. She said thanks and asked one follow-up question.",
+  },
+  {
+    role: "assistant",
+    text: "You had an awkward moment, then you gave her what she needed. That's enough of a description for tonight. What would help you leave the rest of that meeting at work?",
+  },
+];
+
 export const EMPTY_BURDENS_TEXT = "Speak or type whenever you're ready.";
 
 export const VALID_EMOTIONS = new Set([
