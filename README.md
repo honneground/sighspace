@@ -43,7 +43,8 @@ In `.env`, fill in:
 | `ELEVENLABS_API_KEY` | Optional. Enables ElevenLabs voices and the Silero speech-input pilot. |
 
 Create both Perxona keys at <https://console.perxona.ai>: avatar menu (top right) → **Management → Integration → Connect
-API keys**. SighSpace creates its own Connect chatbot (`[app] SighSpace Companion JSON`) on the first **Step Inside**.
+API keys**. When the companions are ready, click or tap anywhere to start audio. SighSpace creates its Connect chatbot
+(`[app] SighSpace Companion JSON`) when you send your first message.
 
 If `ADMIN_TOKEN` is set (and always on Vercel), creating that chatbot needs the admin cookie: open
 [Studio](http://localhost:8083/demos/studio/) once, enter the token, then come back.

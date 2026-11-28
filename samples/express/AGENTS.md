@@ -20,7 +20,8 @@ Plain ESM, no bundler. `index.html` is the whole SighSpace page and loads `sighs
 | `rain.js`      | Web Audio procedural soundscapes with ducking                                         |
 
 Flow: boot restores the active thread and thread list from `localStorage` (`sighspace_threads_v1`), reads `GET /api/config` and `GET /api/connect-key`, loads the engine, and brings the selected persona on stage.
-First gesture unlocks audio and speaks the opener when starting a fresh thread. Each turn goes to `POST /api/chatbots/:id/chat` with
+Boot attempts to initialize the standby persona before revealing **Tap anywhere to start**. The first click unlocks audio
+and plays the greeting or the last assistant line. Each turn goes to `POST /api/chatbots/:id/chat` with
 a `[persona= mode= turn=]` tag. The JSON reply gives the line, emotion, intensity and burden tag. Users can start a **+ New Chat** anytime, and open the left **Chats** drawer to switch back to or delete earlier conversations.
 
 Conventions:
@@ -35,7 +36,7 @@ Conventions:
 ## Presenter rules that bite
 
 - `presenter.resumeAudioPlayback()` must run inside a user gesture. Until it has, `present()` resolves with
-  `AUDIO_CONTEXT_UNAVAILABLE`. SighSpace unlocks in the **Step Inside** click.
+  `AUDIO_CONTEXT_UNAVAILABLE`. SighSpace unlocks in the **Tap anywhere to start** click.
 - `present()` and `presentWithAudio()` resolve with `{ success: false, code, message }` rather than rejecting, and they
   resolve when the line is queued, not when it is spoken. `presentAndWaitForStart()` listens for `PERFORMANCE_START`
   *before* queuing, because the line can start before the call resolves.

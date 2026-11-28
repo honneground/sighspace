@@ -21,7 +21,7 @@ Both render on Perxona's transparent stage (`01M1JHG7TXY8E6AHH12VQYDQB8`) with d
 ## 4. Core User Journey
 
 ### Stage 1 — Immediate Booth Entry
-- Full-viewport 3D stage opens directly on `GET /` with a random spoken opener armed on first gesture, procedural ambient soundscapes (5 presets + volume + headphones mode), and Space Settings in the slide-over Menu drawer.
+- Full-viewport 3D stage opens on `GET /`. The page stays blurred until the visitor clicks or taps **Tap anywhere to start** after the companions load. The gesture unlocks the spoken greeting and ambient soundscape.
 - Users can pick **Aya / Ren** and **Just Vent** (*Stay in my corner and listen*) or **Gentle Unpack** (*Help me talk it through and put it in perspective*).
 
 ### Stage 2 — Natural Conversation & Multi-Thread History

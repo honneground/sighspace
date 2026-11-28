@@ -11,7 +11,7 @@
     <div class="ambient-bg" aria-hidden="true"></div>
 
     <!-- ── Minimal Floating Topbar ── -->
-    <header class="topbar">
+    <header class="topbar" inert>
       <div class="topbar-left">
         <button
           id="history-btn"
@@ -75,7 +75,7 @@
     </header>
 
     <!-- ── Full-Viewport 3D Avatar Stage ── -->
-    <main class="stage-root">
+    <main class="stage-root" inert>
       <div id="stage-frame" class="stage-frame">
         <div id="stage-aura" class="stage-aura" aria-hidden="true"></div>
 
@@ -378,6 +378,13 @@
         </div>
       </div>
     </aside>
+
+    <dialog id="audio-start" class="audio-start" aria-label="Start SighSpace with sound" open>
+      <p id="audio-start-loading" class="pill" role="status">Loading companions…</p>
+      <button id="audio-start-button" class="audio-start-button" type="button" autofocus hidden>
+        <span class="btn btn-primary">Tap anywhere to start</span>
+      </button>
+    </dialog>
 
     <script type="module" src="/sighspace/app.js"></script>
   </body>

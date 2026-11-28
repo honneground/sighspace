@@ -2,7 +2,7 @@
  * SighSpace — Late-Night Companion
  *
  * Plain ESM, no build step. Avatar-first full-bleed stage with dual-presenter
- * preloading (started after foreground boot & first greeting), always-standby
+ * preloading and a tap-to-start audio gate, always-standby
  * voice ASR with barge-in interruption, single-bubble foreground with manual
  * expand, word-by-word voice-synced reveal, multi-thread localStorage history,
  * and multi-preset ambient audio.
@@ -53,10 +53,15 @@ import { createSpeechTurn } from "./speech-turn.js";
 const $ = (s) => document.querySelector(s);
 
 const el = {
+  topbar: /** @type {HTMLElement} */ ($(".topbar")),
+  stageRoot: /** @type {HTMLElement} */ ($(".stage-root")),
   stageLoading: $("#stage-loading"),
   stageLoadingText: $("#stage-loading-text"),
   stageFailure: $("#stage-failure"),
   stageErrorText: $("#stage-error-text"),
+  audioStart: /** @type {HTMLDialogElement} */ ($("#audio-start")),
+  audioStartLoading: $("#audio-start-loading"),
+  audioStartButton: $("#audio-start-button"),
 
   historyBtn: $("#history-btn"),
   historyBackdrop: $("#history-backdrop"),
@@ -155,7 +160,8 @@ const state = {
 let config = null;
 let chatbotPromise = null;
 let threadController = new AbortController();
-let bgPreloadStarted = false;
+/** @type {Promise<void> | null} */
+let backgroundPreload = null;
 /** @type {{ finish: () => void, cancel: () => void } | null} */
 let activeReveal = null;
 let standbyTimer = null;
@@ -400,6 +406,9 @@ function renderThreadList() {
 // ── Stage & Status Helpers ─────────────────────────────────────────────────
 function showStageFailure(reason) {
   console.error(`SighSpace: ${reason}`);
+  el.audioStart.close();
+  el.topbar.inert = false;
+  el.stageRoot.inert = false;
   el.stageLoading.hidden = true;
   el.stageFailure.hidden = false;
   el.stageErrorText.textContent =
@@ -435,14 +444,15 @@ function syncAllPersonaBadges() {
 }
 
 function startBackgroundPreloadOnce() {
-  if (bgPreloadStarted || !config) return;
-  bgPreloadStarted = true;
-  preloadBackgroundPersonas(
-    config.connectKey,
-    PERSONAS,
-    state.personaId,
-    updatePersonaStatusBadge,
-  );
+  if (!backgroundPreload && config) {
+    backgroundPreload = preloadBackgroundPersonas(
+      config.connectKey,
+      PERSONAS,
+      state.personaId,
+      updatePersonaStatusBadge,
+    );
+  }
+  return backgroundPreload;
 }
 
 function setChatStatus(message = "") {
@@ -457,8 +467,9 @@ function setChatStatus(message = "") {
 
 /** Synchronously kicks off gesture-gated audio unlocks. */
 function kickGestureAudio() {
-  unlockAudio();
+  const ready = unlockAudio();
   ambient.ensureStarted().catch(() => {});
+  return ready;
 }
 
 function bargeIn() {
@@ -659,7 +670,7 @@ el.expandHistoryBtn?.addEventListener("click", () => {
   renderChatDock({ keepLiveBubble: Boolean(activeReveal) });
 });
 
-// ── Immediate Greeting & Restored-Message Replay ───────────────────────────
+// ── Startup Greeting & Restored-Message Replay ─────────────────────────────
 const afterGreetingReveal = () => {
   if (!state.avatarTalking) startBackgroundPreloadOnce();
 };
@@ -749,28 +760,13 @@ async function speakOpener(opener) {
   }
 }
 
-/**
- * Starts the foreground avatar's greeting immediately once it reaches Ready
- * (replaying the latest assistant line on restored chats, or speaking a random
- * opener on new chats). Background preloading of the standby avatar starts
- * only after this greeting completes.
- */
-async function startBootGreeting() {
+el.audioStart.addEventListener("cancel", (event) => event.preventDefault());
+el.audioStartButton.addEventListener("click", async () => {
   const { signal } = threadController;
-  // Ensure first real interaction unlocks audio if autoplay was restricted.
-  const unlockOnGesture = () => {
-    window.removeEventListener("pointerdown", unlockOnGesture, { capture: true });
-    window.removeEventListener("keydown", unlockOnGesture, { capture: true });
-    kickGestureAudio();
-  };
-  window.addEventListener("pointerdown", unlockOnGesture, { capture: true });
-  window.addEventListener("keydown", unlockOnGesture, { capture: true });
-
-  await Promise.race([
-    unlockAudio(),
-    new Promise((resolve) => setTimeout(resolve, 150)),
-  ]);
-  if (signal.aborted) return;
+  const audioReady = kickGestureAudio();
+  el.audioStart.close();
+  await audioReady;
+  if (signal.aborted || state.busy || state.avatarTalking) return;
 
   const lastAssistant = [...state.messages]
     .reverse()
@@ -780,7 +776,7 @@ async function startBootGreeting() {
   } else {
     await speakOpener(pickRandomOpening(persona()));
   }
-}
+}, { once: true });
 
 // ── Burdens ────────────────────────────────────────────────────────────────
 function renderBurdens() {
@@ -1615,7 +1611,13 @@ for (const btn of [
       state.stageReady = true;
       el.stageLoading.hidden = true;
       updatePersonaStatusBadge(activeId, "ready");
-      startBootGreeting();
+      await startBackgroundPreloadOnce();
+      el.audioStartLoading.hidden = true;
+      el.audioStartButton.hidden = false;
+      el.audioStart.close();
+      el.audioStart.showModal();
+      el.topbar.inert = false;
+      el.stageRoot.inert = false;
     }
   } catch (err) {
     showStageFailure(err.message);
