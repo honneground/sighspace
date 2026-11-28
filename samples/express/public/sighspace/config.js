@@ -67,27 +67,51 @@ export const MODE_LABELS = {
 export const DEMO_CONVERSATION = [
   {
     role: "user",
-    text: "I froze during a project update today. I keep replaying the room going quiet.",
+    text: "I failed my server maintenance test. I got forty-eight. You needed sixty to pass. I honestly thought I'd scraped through.",
   },
   {
     role: "assistant",
-    text: "That silence would stick with me too. Was it the moment you lost your place that bothered you most, or what you imagined everyone was thinking afterward?",
+    text: "Oh, that sucks. Did the score come as a surprise, or was there a point in the test where you thought, okay, this is going badly?",
   },
   {
     role: "user",
-    text: "What they were thinking. My manager asked me to send the numbers later, and I heard it as proof that I'd blown the whole thing.",
+    text: "There was a disk space warning on the lab server. I got the web service running again and moved on. It only hit me afterward that I'd never checked whether the disk was still full.",
   },
   {
     role: "assistant",
-    text: "You know your manager asked for the numbers. The idea that they'd written you off is what your mind filled in afterward. Did you get a chance to send the update?",
+    text: "I can see why you'd move on once the page loaded again, especially with a clock running. Did the feedback say how they marked that part?",
   },
   {
     role: "user",
-    text: "I did. She said thanks and asked one follow-up question.",
+    text: "Yeah. I got points for getting the service back. Nothing for finding the cause or showing my checks. There were three minutes left and I just hit Submit. That part's going to annoy me for a while.",
   },
   {
     role: "assistant",
-    text: "You had an awkward moment, then you gave her what she needed. That's enough of a description for tonight. What would help you leave the rest of that meeting at work?",
+    text: "I'd be annoyed too. It's hard to look at the feedback now and go, of course I should've checked that. How did the rest of your day go after you found out?",
+  },
+  {
+    role: "user",
+    text: "Everyone in the class chat was posting their marks. I typed mine, deleted it, then muted the chat. I haven't told my dad either. He thinks this is the class I'm good at.",
+  },
+  {
+    role: "assistant",
+    text: "You can leave that chat muted for tonight. And you can tell your dad when you've had a minute to work out what the mark actually means for the course. Do you know yet?",
+  },
+  {
+    role: "user",
+    text: "I checked the syllabus. It's twenty percent, so I can still pass. I couldn't find anything about a retake. I should probably email my tutor, but I don't want it to sound like I'm asking for extra marks.",
+  },
+  {
+    role: "assistant",
+    text: "You could just ask to go over the feedback. Something like, 'I lost marks on diagnosis and verification. Could you show me what you wanted to see there?' That's a normal question after a test.",
+  },
+  {
+    role: "user",
+    text: "Yeah, I could send that. And before the next lab I'll make myself check the warning again before I call anything fixed. I'm still pretty embarrassed, though.",
+  },
+  {
+    role: "assistant",
+    text: "I'd probably still feel embarrassed too. You can send that email without feeling any better about the mark first. Then you can put the syllabus away for tonight.",
   },
 ];
 

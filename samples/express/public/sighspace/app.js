@@ -196,8 +196,12 @@ const ambient = createAmbient({
 
 // ── Multi-Thread Local Storage Persistence ─────────────────────────────────
 const PREFS_STORAGE_KEY = "sighspace_prefs_v1";
-const DEMO_THREAD_ID = "demo-conversation";
-const DEMO_THREAD_TITLE = "Demo conversation";
+const DEMO_THREAD_ID = "demo-server-maintenance-test";
+const DEMO_THREAD_TITLE = "Demo · Server Maintenance Test";
+const DEMO_THREAD_TITLES = new Map([
+  ["demo-conversation", "Demo conversation"],
+  [DEMO_THREAD_ID, DEMO_THREAD_TITLE],
+]);
 
 function savePrefs() {
   try {
@@ -241,7 +245,7 @@ function formatStartTimeTitle(ts) {
 function saveThreadsToStorage() {
   let conversations = 0;
   state.threads = state.threads.filter(
-    (thread) => thread.id === DEMO_THREAD_ID || ++conversations <= MAX_THREADS,
+    (thread) => DEMO_THREAD_TITLES.has(thread.id) || ++conversations <= MAX_THREADS,
   );
   try {
     localStorage.setItem(
@@ -267,9 +271,7 @@ function persistActiveThread() {
   state.activeThreadCreatedAt = createdAt;
   const record = {
     id: state.activeThreadId,
-    title: state.activeThreadId === DEMO_THREAD_ID
-      ? DEMO_THREAD_TITLE
-      : formatStartTimeTitle(createdAt),
+    title: DEMO_THREAD_TITLES.get(state.activeThreadId) ?? formatStartTimeTitle(createdAt),
     createdAt,
     updatedAt: Date.now(),
     personaId: state.personaId,
@@ -359,7 +361,7 @@ function applyThreadRecord(thread) {
     : [];
   state.history = Array.isArray(thread.history) ? [...thread.history] : [];
   state.messages = Array.isArray(thread.messages) ? [...thread.messages] : [];
-  state.historyExpanded = thread.id === DEMO_THREAD_ID;
+  state.historyExpanded = DEMO_THREAD_TITLES.has(thread.id);
 }
 
 function formatThreadTime(ts) {
@@ -394,9 +396,8 @@ function renderThreadList() {
       mainBtn.className = "thread-main";
       mainBtn.dataset.threadId = thread.id;
 
-      const displayTitle = thread.id === DEMO_THREAD_ID
-        ? DEMO_THREAD_TITLE
-        : formatStartTimeTitle(thread.createdAt ?? thread.updatedAt ?? Date.now());
+      const displayTitle = DEMO_THREAD_TITLES.get(thread.id)
+        ?? formatStartTimeTitle(thread.createdAt ?? thread.updatedAt ?? Date.now());
       const title = document.createElement("span");
       title.className = "thread-title";
       title.textContent = displayTitle;
