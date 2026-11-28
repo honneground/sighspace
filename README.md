@@ -13,7 +13,7 @@ Built at *Build Your Own AI Companion* (AI Tinkerers Tokyo × Perxona × +81 Bui
 - **Two modes.** *Just Vent* stays in your corner and listens; *Gentle Unpack* helps you talk it through and put things in perspective.
 - **Speak or type.** Where supported, the browser's Web Speech API shows recognized words as you speak. The avatar answers aloud with word-synced reveal.
 - **Burden tags.** Quietly captures what you've talked through in the conversation inside Space Settings.
-- **Demo Mode.** Open Space Settings and choose **Demo Mode** to play a six-turn conversation with a student who failed a server maintenance test. The browser reads the student's lines, and the active companion replies.
+- **Demo Mode.** Open Space Settings and choose **Demo Mode** to hear the active companion greet a student, followed by a six-turn conversation about a failed server maintenance test.
 - **Left Conversations Sidebar & `+ New Chat`.** Open **Chats** on the top-left to switch between past threads, delete individual chats, or start a **+ New Chat** without losing prior conversations.
 - **Procedural soundscapes.** Night Rain, Fireplace, Ocean Waves, Velvet Lounge, and Sleep Pad synthesized in Web Audio with voice-aware ducking.
 - **Browser persistence.** All saved conversation threads (`sighspace_threads_v1`), burdens, companion, and mode survive page refreshes via `localStorage`.

@@ -66,52 +66,56 @@ export const MODE_LABELS = {
 /** @type {Array<{ role: "user" | "assistant", text: string }>} */
 export const DEMO_CONVERSATION = [
   {
-    role: "user",
-    text: "I failed my server maintenance test. I got forty-eight. You needed sixty to pass. I honestly thought I'd scraped through.",
-  },
-  {
     role: "assistant",
-    text: "Oh, that sucks. Did the score come as a surprise, or was there a point in the test where you thought, okay, this is going badly?",
+    text: "Hey. I'm glad you stopped by. What from today is still on your mind?",
   },
   {
     role: "user",
-    text: "There was a disk space warning on the lab server. I got the web service running again and moved on. It only hit me afterward that I'd never checked whether the disk was still full.",
+    text: "I got a forty-eight on my server maintenance practical. Sixty was a pass. I opened the grade page twice because I thought I'd read it wrong.",
   },
   {
     role: "assistant",
-    text: "I can see why you'd move on once the page loaded again, especially with a clock running. Did the feedback say how they marked that part?",
+    text: "Oof. That's a bad number to see twice. Did you come out of the lab thinking you'd done okay?",
   },
   {
     role: "user",
-    text: "Yeah. I got points for getting the service back. Nothing for finding the cause or showing my checks. There were three minutes left and I just hit Submit. That part's going to annoy me for a while.",
+    text: "Yeah. The lab server had a disk space warning and the website was down. I restarted the web service, refreshed the page, and it loaded. I remember thinking, okay, at least I got that one.",
   },
   {
     role: "assistant",
-    text: "I'd be annoyed too. It's hard to look at the feedback now and go, of course I should've checked that. How did the rest of your day go after you found out?",
+    text: "I can see why that felt done. You got the page back. What did the marker say was missing?",
   },
   {
     role: "user",
-    text: "Everyone in the class chat was posting their marks. I typed mine, deleted it, then muted the chat. I haven't told my dad either. He thinks this is the class I'm good at.",
+    text: "They gave me credit for getting the service running. The verification box was blank. I never went back to check the disk space. I know how to check it, which makes it worse somehow.",
   },
   {
     role: "assistant",
-    text: "You can leave that chat muted for tonight. And you can tell your dad when you've had a minute to work out what the mark actually means for the course. Do you know yet?",
+    text: "Yeah. It's frustrating when you can name the exact check you missed, especially when it's something you've done before.",
   },
   {
     role: "user",
-    text: "I checked the syllabus. It's twenty percent, so I can still pass. I couldn't find anything about a retake. I should probably email my tutor, but I don't want it to sound like I'm asking for extra marks.",
+    text: "We did this lab last week. The worksheet had a box for the before and after checks. In the test I had three minutes left and just hit Submit. I didn't even go back through what I'd entered.",
   },
   {
     role: "assistant",
-    text: "You could just ask to go over the feedback. Something like, 'I lost marks on diagnosis and verification. Could you show me what you wanted to see there?' That's a normal question after a test.",
+    text: "Three minutes left, and you saw the site working. I get why you submitted. It sounds like that last check is the part you'd want to practice under a timer.",
   },
   {
     role: "user",
-    text: "Yeah, I could send that. And before the next lab I'll make myself check the warning again before I call anything fixed. I'm still pretty embarrassed, though.",
+    text: "Probably. I keep jumping straight to 'I'm going to fail the course.' This test is twenty percent, so I know there's still room. It just doesn't feel like it tonight.",
   },
   {
     role: "assistant",
-    text: "I'd probably still feel embarrassed too. You can send that email without feeling any better about the mark first. Then you can put the syllabus away for tonight.",
+    text: "You can know there's room and still feel awful about the score. You don't have to work out the rest of the semester tonight. Is there a lab hour where you could go over the marked sheet?",
+  },
+  {
+    role: "user",
+    text: "Thursday. I could bring the sheet and ask what would have counted as verification. I think I'd rather do that than keep staring at the score.",
+  },
+  {
+    role: "assistant",
+    text: "That gives you something specific to ask on Thursday. You can close the grade page for tonight. It sounds like you've got what you needed from it.",
   },
 ];
 

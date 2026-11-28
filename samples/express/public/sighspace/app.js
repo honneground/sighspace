@@ -196,10 +196,11 @@ const ambient = createAmbient({
 
 // ── Multi-Thread Local Storage Persistence ─────────────────────────────────
 const PREFS_STORAGE_KEY = "sighspace_prefs_v1";
-const DEMO_THREAD_ID = "demo-server-maintenance-test";
+const DEMO_THREAD_ID = "demo-server-maintenance-test-v2";
 const DEMO_THREAD_TITLE = "Demo · Server Maintenance Test";
 const DEMO_THREAD_TITLES = new Map([
   ["demo-conversation", "Demo conversation"],
+  ["demo-server-maintenance-test", "Earlier demo · Server Maintenance Test"],
   [DEMO_THREAD_ID, DEMO_THREAD_TITLE],
 ]);
 
