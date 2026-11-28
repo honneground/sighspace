@@ -11,7 +11,7 @@ Built at *Build Your Own AI Companion* (AI Tinkerers Tokyo × Perxona × +81 Bui
 
 - **Two companions.** Aya (warm, gentle) and Ren (steady, grounded), each a preloaded Perxona 3D avatar with lip-sync and emotion.
 - **Two modes.** *Just Vent* stays in your corner and listens; *Gentle Unpack* helps you talk it through and put things in perspective.
-- **Speak or type.** Adaptive voice-band VAD (`vad.js`) + ElevenLabs STT (`/api/elevenlabs/stt`) when `ELEVENLABS_API_KEY` is set (falling back to Web Speech API otherwise); the avatar answers aloud with word-synced reveal.
+- **Speak or type.** Where supported, the browser's Web Speech API shows recognized words as you speak. The avatar answers aloud with word-synced reveal.
 - **Burden tags.** Quietly captures what you've talked through in the conversation inside Space Settings.
 - **Left Conversations Sidebar & `+ New Chat`.** Open **Chats** on the top-left to switch between past threads, delete individual chats, or start a **+ New Chat** without losing prior conversations.
 - **Procedural soundscapes.** Night Rain, Fireplace, Ocean Waves, Velvet Lounge, and Sleep Pad synthesized in Web Audio with voice-aware ducking.
@@ -40,7 +40,7 @@ In `.env`, fill in:
 | `PERXONA_API_BASE_URL` | Your region, e.g. `https://console.perxona.ai/asia` |
 | `PERXONA_CONNECT_SECRET_KEY` | Secret Connect API key, server only. Leave its domain list empty. |
 | `PERXONA_CONNECT_PUBLISHABLE_KEY` | Publishable key, handed to the browser |
-| `ELEVENLABS_API_KEY` | Optional. Without it SighSpace uses Perxona's voice. |
+| `ELEVENLABS_API_KEY` | Optional. Enables ElevenLabs voices and the Silero speech-input pilot. |
 
 Create both Perxona keys at <https://console.perxona.ai>: avatar menu (top right) → **Management → Integration → Connect
 API keys**. SighSpace creates its own Connect chatbot (`[app] SighSpace Companion JSON`) on the first **Step Inside**.
@@ -50,9 +50,8 @@ If `ADMIN_TOKEN` is set (and always on Vercel), creating that chatbot needs the 
 
 ### Silero VAD pilot
 
-With ElevenLabs speech recognition configured, open [SighSpace with Silero](http://localhost:8083/?vad=silero)
-and turn on the mic. Use the same query parameter on a deployed SighSpace URL. The plain URL uses adaptive
-voice detection. Both paths keep the same pause before submission and suspend detection while the avatar speaks.
+With ElevenLabs configured, open [SighSpace with Silero](http://localhost:8083/?vad=silero) and turn on the mic
+to try the pilot's recorded-audio transcription. The plain URL uses the browser's Web Speech API and shows live text.
 
 `npm install` copies the pinned model and runtime into the app's static directory. If install scripts were skipped,
 run `npm run postinstall` to copy them. The browser loads these same-origin assets when you first enable the mic

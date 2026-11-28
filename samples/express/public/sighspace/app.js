@@ -1218,16 +1218,18 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
-// ── Always-Standby ASR (Adaptive VAD + ElevenLabs STT, Web Speech fallback)
+// ── Always-Standby ASR (Web Speech by default, opt-in Silero pilot)
 const SpeechRecognition =
   /** @type {any} */ (window).SpeechRecognition ||
   /** @type {any} */ (window).webkitSpeechRecognition;
+const useSileroPilot = new URLSearchParams(window.location.search).get("vad") === "silero";
 let activeRecognition = null;
 /** @type {ReturnType<typeof createVadRecorder> | null} */
 let vad = null;
 let vadStarting = false;
 
 const usingVad = () =>
+  useSileroPilot &&
   elevenLabsEnabled() && Boolean(navigator.mediaDevices?.getUserMedia);
 
 function clearStandbyTimer() {
@@ -1299,7 +1301,7 @@ function ensureVadInstance() {
   if (vad) return vad;
   let transcribing = false;
   const recorder = createVadRecorder({
-    useSilero: new URLSearchParams(window.location.search).get("vad") === "silero",
+    useSilero: true,
     canStartSpeech: () =>
       vad === recorder &&
       !transcribing &&
@@ -1434,16 +1436,18 @@ function startRecognition() {
 
   rec.onresult = (event) => {
     if (activeRecognition !== rec) return;
-    let interim = "";
-    for (let i = event.resultIndex; i < event.results.length; i++) {
-      const t = event.results[i][0].transcript;
-      if (event.results[i].isFinal) finalTranscript += `${t} `;
-      else interim += t;
+    const recognized = [];
+    finalTranscript = "";
+    for (let i = 0; i < event.results.length; i++) {
+      const result = event.results[i];
+      const text = result[0].transcript.trim();
+      if (!text) continue;
+      recognized.push(text);
+      if (result.isFinal) finalTranscript += `${text} `;
     }
-    const preview = `${finalTranscript}${interim}`.trim();
     if (el.asrInterim) {
-      el.asrInterim.textContent = preview;
-      el.asrInterim.hidden = !preview;
+      el.asrInterim.textContent = recognized.join(" ");
+      el.asrInterim.hidden = recognized.length === 0;
     }
   };
 
