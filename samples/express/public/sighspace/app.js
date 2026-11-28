@@ -823,6 +823,7 @@ function setControlsBusy(busy) {
     if (control) control.disabled = busy;
   }
   syncRepeatButton();
+  syncMicUI();
 }
 
 // ── Drawers (History & Space Settings) ─────────────────────────────────────
@@ -1281,7 +1282,7 @@ function syncMicUI() {
     el.micBtn.setAttribute("title", "Listening — tap to pause mic");
   } else if (state.handsFree) {
     el.micLabel.textContent =
-      usingVad() || state.avatarTalking ? "Standby" : "Resuming…";
+      usingVad() || state.busy || state.avatarTalking ? "Standby" : "Resuming…";
     el.micBtn.setAttribute("aria-label", "Pause hands-free microphone");
     el.micBtn.setAttribute(
       "title",
