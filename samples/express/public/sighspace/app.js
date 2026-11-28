@@ -48,6 +48,7 @@ import {
 } from "./voice.js";
 import { createAmbient } from "./rain.js";
 import { createVadRecorder } from "./vad.js";
+import { createSpeechTurn } from "./speech-turn.js";
 
 const $ = (s) => document.querySelector(s);
 
@@ -1150,12 +1151,7 @@ el.typeToggleBtn?.addEventListener("click", () => {
   el.ventForm.hidden = !state.typingOpen;
   el.typeToggleBtn?.setAttribute("aria-expanded", String(state.typingOpen));
   if (state.typingOpen) {
-    clearStandbyTimer();
-    if (usingVad()) {
-      stopListeningForSwitch();
-    } else if (activeRecognition) {
-      activeRecognition.stop();
-    }
+    stopListeningForSwitch();
     autoResizeInput();
     el.ventInput?.focus();
   } else {
@@ -1186,12 +1182,10 @@ el.interruptBtn?.addEventListener("click", () => {
 onPerformanceChange({
   onStart: () => {
     setAvatarTalking(true);
-    if (activeRecognition) {
-      try {
-        activeRecognition.stop();
-      } catch {
-        /* ignore */
-      }
+    if (!usingVad()) {
+      clearStandbyTimer();
+      stopBrowserRecognition();
+      setListening(false);
     }
   },
   onFinished: () => {
@@ -1224,6 +1218,17 @@ const SpeechRecognition =
   /** @type {any} */ (window).webkitSpeechRecognition;
 const useSileroPilot = new URLSearchParams(window.location.search).get("vad") === "silero";
 let activeRecognition = null;
+const browserSpeechTurn = createSpeechTurn({
+  onPreview: setAsrInterim,
+  onSubmit(text) {
+    clearStandbyTimer();
+    stopBrowserRecognition();
+    setListening(false);
+    if (state.handsFree && !state.typingOpen && !state.avatarTalking && !state.busy) {
+      submitVent(text);
+    }
+  },
+});
 /** @type {ReturnType<typeof createVadRecorder> | null} */
 let vad = null;
 let vadStarting = false;
@@ -1244,6 +1249,12 @@ function stopListeningForSwitch() {
   const recorder = vad;
   vad = null;
   recorder?.stop();
+  stopBrowserRecognition();
+  setListening(false);
+}
+
+function stopBrowserRecognition() {
+  browserSpeechTurn.reset();
   const recognition = activeRecognition;
   activeRecognition = null;
   if (recognition) {
@@ -1254,7 +1265,6 @@ function stopListeningForSwitch() {
       /* An already stopped recognizer can still emit a late event. */
     }
   }
-  setListening(false);
 }
 
 function syncMicUI() {
@@ -1291,10 +1301,13 @@ function setListening(listening) {
   setActiveListening(listening);
   ambient.syncGain();
   syncMicUI();
-  if (!listening && el.asrInterim) {
-    el.asrInterim.hidden = true;
-    el.asrInterim.textContent = "";
-  }
+  if (!listening) setAsrInterim("");
+}
+
+function setAsrInterim(text) {
+  if (!el.asrInterim) return;
+  el.asrInterim.textContent = text;
+  el.asrInterim.hidden = !text;
 }
 
 function ensureVadInstance() {
@@ -1416,39 +1429,25 @@ function maybeScheduleStandby(delayMs = 300) {
 }
 
 function startRecognition() {
-  if (
-    !SpeechRecognition ||
-    activeRecognition ||
-    state.avatarTalking ||
-    state.busy
-  ) {
-    return;
-  }
+  if (usingVad() || !canListenNow()) return;
 
   const rec = new SpeechRecognition();
   rec.lang = "en-US";
+  rec.continuous = true;
   rec.interimResults = true;
   rec.maxAlternatives = 1;
   activeRecognition = rec;
-  let finalTranscript = "";
-  let fatalError = false;
   setListening(true);
 
+  rec.onspeechstart = () => {
+    if (activeRecognition === rec) browserSpeechTurn.cancelPause();
+  };
+  rec.onspeechend = () => {
+    if (activeRecognition === rec) browserSpeechTurn.queueSubmission();
+  };
   rec.onresult = (event) => {
     if (activeRecognition !== rec) return;
-    const recognized = [];
-    finalTranscript = "";
-    for (let i = 0; i < event.results.length; i++) {
-      const result = event.results[i];
-      const text = result[0].transcript.trim();
-      if (!text) continue;
-      recognized.push(text);
-      if (result.isFinal) finalTranscript += `${text} `;
-    }
-    if (el.asrInterim) {
-      el.asrInterim.textContent = recognized.join(" ");
-      el.asrInterim.hidden = recognized.length === 0;
-    }
+    browserSpeechTurn.update(event.results);
   };
 
   rec.onerror = (event) => {
@@ -1458,8 +1457,8 @@ function startRecognition() {
       event.error === "service-not-allowed" ||
       event.error === "audio-capture"
     ) {
-      fatalError = true;
       state.handsFree = false;
+      stopListeningForSwitch();
       setChatStatus(
         "Microphone access is blocked. Check browser permissions or tap ⌨ to type.",
       );
@@ -1470,20 +1469,20 @@ function startRecognition() {
     if (activeRecognition !== rec) return;
     activeRecognition = null;
     setListening(false);
-    const spoken = finalTranscript.trim();
-    if (spoken) {
-      submitVent(spoken);
-    } else if (!fatalError) {
-      maybeScheduleStandby(260);
+    if (!state.handsFree || state.typingOpen || state.avatarTalking || state.busy) {
+      browserSpeechTurn.reset();
+      return;
     }
+    browserSpeechTurn.endRecognition();
+    maybeScheduleStandby(150);
   };
 
   try {
     rec.start();
     ambient.refreshAudioDevices();
   } catch {
-    activeRecognition = null;
-    setListening(false);
+    state.handsFree = false;
+    stopListeningForSwitch();
   }
 }
 
@@ -1524,9 +1523,7 @@ el.micBtn?.addEventListener("click", () => {
       return;
     }
     state.handsFree = false;
-    clearStandbyTimer();
-    activeRecognition?.stop();
-    syncMicUI();
+    stopListeningForSwitch();
     return;
   }
 
