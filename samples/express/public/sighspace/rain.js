@@ -7,6 +7,7 @@ const MAX_DUCKED_GAIN = 0.055;
 const DEFAULT_VOLUME = 0.7;
 const LOOP_SECONDS = 6;
 const CROSSFADE_SECONDS = 0.25;
+const AMBIENT_STORAGE_KEY = "sighspace_ambient_v1";
 
 const HEADPHONE_LABEL_RE =
   /headphone|headset|airpods|earbuds|earphone|buds|bluetooth|wh-|wf-|bose|beats|jabra|sennheiser/i;
@@ -312,6 +313,47 @@ export function createAmbient({
   let userOverrodeHeadphones = false;
   let gestureListenersAttached = false;
 
+  try {
+    const raw = localStorage.getItem(AMBIENT_STORAGE_KEY);
+    if (raw) {
+      const saved = JSON.parse(raw);
+      if (saved && typeof saved === "object") {
+        if (typeof saved.active === "boolean") active = saved.active;
+        if (typeof saved.volume === "number" && Number.isFinite(saved.volume)) {
+          volume = Math.max(0, Math.min(1, saved.volume));
+        }
+        if (AMBIENT_PRESETS.some((p) => p.id === saved.presetId)) {
+          presetId = saved.presetId;
+        }
+        if (typeof saved.headphonesMode === "boolean") {
+          headphonesMode = saved.headphonesMode;
+        }
+        if (typeof saved.userOverrodeHeadphones === "boolean") {
+          userOverrodeHeadphones = saved.userOverrodeHeadphones;
+        }
+      }
+    }
+  } catch {
+    /* ignore storage access or parse errors */
+  }
+
+  function saveAmbientPrefs() {
+    try {
+      localStorage.setItem(
+        AMBIENT_STORAGE_KEY,
+        JSON.stringify({
+          active,
+          volume,
+          presetId,
+          headphonesMode,
+          userOverrodeHeadphones,
+        }),
+      );
+    } catch {
+      /* ignore storage quota or privacy-mode errors */
+    }
+  }
+
   const presetMeta = () =>
     AMBIENT_PRESETS.find((p) => p.id === presetId) ?? AMBIENT_PRESETS[0];
 
@@ -417,6 +459,7 @@ export function createAmbient({
   async function toggle() {
     active = !active;
     if (!active) detachGestureUnlock();
+    saveAmbientPrefs();
     syncControls();
     if (active) {
       await ensureStarted();
@@ -427,6 +470,7 @@ export function createAmbient({
 
   function setVolume(next01) {
     volume = Math.max(0, Math.min(1, Number(next01) || 0));
+    saveAmbientPrefs();
     syncControls();
     syncGain();
   }
@@ -435,6 +479,7 @@ export function createAmbient({
     if (!AMBIENT_PRESETS.some((p) => p.id === nextPresetId)) return;
     presetId = nextPresetId;
     if (!active) active = true;
+    saveAmbientPrefs();
     syncControls();
 
     if (ctx && gainNode) {
@@ -448,6 +493,7 @@ export function createAmbient({
   function setHeadphonesMode(on, { manual = true } = {}) {
     if (manual) userOverrodeHeadphones = true;
     headphonesMode = Boolean(on);
+    if (manual) saveAmbientPrefs();
     syncControls();
     syncGain();
   }

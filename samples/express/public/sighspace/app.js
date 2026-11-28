@@ -42,7 +42,6 @@ import {
 } from "./presenter.js";
 import {
   elevenLabsEnabled,
-  preload,
   setElevenLabsEnabled,
   speak,
 } from "./voice.js";
@@ -112,6 +111,7 @@ const el = {
  * @typedef {{
  *   id: string,
  *   title: string,
+ *   createdAt?: number,
  *   updatedAt: number,
  *   personaId: string,
  *   mode: string,
@@ -137,6 +137,7 @@ const state = {
   /** @type {ThreadRecord[]} */
   threads: [],
   activeThreadId: "",
+  activeThreadCreatedAt: Date.now(),
   historyExpanded: false,
   typingOpen: false,
   handsFree: false,
@@ -151,12 +152,9 @@ const state = {
 let config = null;
 let chatbotPromise = null;
 let bgPreloadStarted = false;
-let awaitingBootEntry = true;
 /** @type {{ finish: () => void, cancel: () => void } | null} */
 let activeReveal = null;
 let standbyTimer = null;
-/** @type {(() => void) | null} */
-let cancelPendingOpener = null;
 
 const persona = () => PERSONAS[state.personaId];
 const sayAs = (text, options) => speak(text, persona().elevenVoiceId, options);
@@ -173,15 +171,45 @@ const ambient = createAmbient({
 });
 
 // ── Multi-Thread Local Storage Persistence ─────────────────────────────────
+const PREFS_STORAGE_KEY = "sighspace_prefs_v1";
+
+function savePrefs() {
+  try {
+    localStorage.setItem(
+      PREFS_STORAGE_KEY,
+      JSON.stringify({ personaId: state.personaId, mode: state.mode }),
+    );
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+function loadPrefs() {
+  try {
+    const raw = localStorage.getItem(PREFS_STORAGE_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (saved && typeof saved === "object") {
+      if (PERSONAS[saved.personaId]) state.personaId = saved.personaId;
+      if (MODE_LABELS[saved.mode]) state.mode = saved.mode;
+    }
+  } catch {
+    /* ignore malformed prefs */
+  }
+}
+
 function makeThreadId() {
   return `t_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
-function deriveThreadTitle(messages, fallbackPersonaName) {
-  const firstUser = messages.find((m) => m.role === "user" && m.text.trim());
-  if (!firstUser) return `Chat with ${fallbackPersonaName}`;
-  const clean = firstUser.text.trim();
-  return clean.length > 42 ? `${clean.slice(0, 42)}…` : clean;
+function formatStartTimeTitle(ts) {
+  return new Date(ts).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
 }
 
 function saveThreadsToStorage() {
@@ -199,11 +227,18 @@ function saveThreadsToStorage() {
 }
 
 function persistActiveThread() {
-  if (!state.activeThreadId) state.activeThreadId = makeThreadId();
+  if (!state.activeThreadId) {
+    state.activeThreadId = makeThreadId();
+    state.activeThreadCreatedAt = Date.now();
+  }
   const idx = state.threads.findIndex((t) => t.id === state.activeThreadId);
+  const createdAt =
+    state.threads[idx]?.createdAt ?? state.activeThreadCreatedAt ?? Date.now();
+  state.activeThreadCreatedAt = createdAt;
   const record = {
     id: state.activeThreadId,
-    title: deriveThreadTitle(state.messages, persona().name),
+    title: formatStartTimeTitle(createdAt),
+    createdAt,
     updatedAt: Date.now(),
     personaId: state.personaId,
     mode: state.mode,
@@ -250,13 +285,12 @@ function loadThreadsFromStorage() {
     if (legacyRaw) {
       const legacy = JSON.parse(legacyRaw);
       if (legacy && Array.isArray(legacy.messages) && legacy.messages.length) {
+        const now = Date.now();
         const migrated = {
           id: makeThreadId(),
-          title: deriveThreadTitle(
-            legacy.messages,
-            PERSONAS[legacy.personaId]?.name ?? "Aya",
-          ),
-          updatedAt: Date.now(),
+          title: formatStartTimeTitle(now),
+          createdAt: now,
+          updatedAt: now,
           personaId: PERSONAS[legacy.personaId] ? legacy.personaId : "aya",
           mode: MODE_LABELS[legacy.mode] ? legacy.mode : "vent",
           turn: typeof legacy.turn === "number" ? legacy.turn : 0,
@@ -276,11 +310,18 @@ function loadThreadsFromStorage() {
   }
 
   state.activeThreadId = makeThreadId();
+  state.activeThreadCreatedAt = Date.now();
 }
 
 /** @param {ThreadRecord} thread */
 function applyThreadRecord(thread) {
   state.activeThreadId = thread.id;
+  state.activeThreadCreatedAt =
+    typeof thread.createdAt === "number"
+      ? thread.createdAt
+      : typeof thread.updatedAt === "number"
+        ? thread.updatedAt
+        : Date.now();
   state.personaId = PERSONAS[thread.personaId] ? thread.personaId : "aya";
   state.mode = MODE_LABELS[thread.mode] ? thread.mode : "vent";
   state.turn = typeof thread.turn === "number" ? thread.turn : 0;
@@ -324,9 +365,12 @@ function renderThreadList() {
       mainBtn.className = "thread-main";
       mainBtn.dataset.threadId = thread.id;
 
+      const displayTitle = formatStartTimeTitle(
+        thread.createdAt ?? thread.updatedAt ?? Date.now(),
+      );
       const title = document.createElement("span");
       title.className = "thread-title";
-      title.textContent = thread.title;
+      title.textContent = displayTitle;
 
       const meta = document.createElement("span");
       meta.className = "thread-meta";
@@ -340,7 +384,7 @@ function renderThreadList() {
       delBtn.className = "thread-delete";
       delBtn.dataset.deleteThreadId = thread.id;
       delBtn.title = "Delete conversation";
-      delBtn.setAttribute("aria-label", `Delete ${thread.title}`);
+      delBtn.setAttribute("aria-label", `Delete ${displayTitle}`);
       delBtn.textContent = "×";
 
       li.append(mainBtn, delBtn);
@@ -463,7 +507,7 @@ function autoResizeInput() {
 
 function renderChatDock({ keepLiveBubble = false } = {}) {
   const total = state.messages.length;
-  if (total === 0 || awaitingBootEntry) {
+  if (total === 0) {
     el.latestWelcome.hidden = false;
     el.latestBubble.hidden = true;
     el.latestBubble.textContent = "";
@@ -521,8 +565,9 @@ function renderChatDock({ keepLiveBubble = false } = {}) {
  * @param {HTMLElement} targetEl
  * @param {string} fullText
  * @param {number | null | undefined} durationMs
+ * @param {() => void} [onComplete]
  */
-function startWordReveal(targetEl, fullText, durationMs) {
+function startWordReveal(targetEl, fullText, durationMs, onComplete) {
   activeReveal?.cancel();
 
   const tokens = fullText.match(/\S+\s*/g) ?? [fullText];
@@ -552,6 +597,7 @@ function startWordReveal(targetEl, fullText, durationMs) {
     targetEl.textContent = fullText;
     scrollSingleBubble();
     if (activeReveal === handle) activeReveal = null;
+    onComplete?.();
   };
 
   const cancel = () => {
@@ -589,11 +635,14 @@ el.expandHistoryBtn?.addEventListener("click", () => {
   renderChatDock({ keepLiveBubble: Boolean(activeReveal) });
 });
 
-// ── Proactive Openers & Restored-Message Replay (Wait for Avatar + Gesture)
+// ── Immediate Greeting & Restored-Message Replay ───────────────────────────
+const afterGreetingReveal = () => {
+  if (!state.avatarTalking) startBackgroundPreloadOnce();
+};
+
 async function replayLatestAssistantLine(line) {
   if (!state.stageReady) return;
   const session = state.session;
-  awaitingBootEntry = false;
   renderChatDock();
   el.latestBubble.hidden = false;
   el.latestBubble.className = "latest-bubble is-assistant is-typing";
@@ -606,7 +655,12 @@ async function replayLatestAssistantLine(line) {
       onVoiceStart: (info) => {
         if (session !== state.session) return;
         revealed = true;
-        startWordReveal(el.latestBubble, line, info?.durationMs);
+        startWordReveal(
+          el.latestBubble,
+          line,
+          info?.durationMs,
+          afterGreetingReveal,
+        );
       },
     });
   } catch (err) {
@@ -614,15 +668,14 @@ async function replayLatestAssistantLine(line) {
   } finally {
     if (session === state.session && !revealed) {
       renderChatDock();
+      startBackgroundPreloadOnce();
     }
-    startBackgroundPreloadOnce();
   }
 }
 
 async function speakOpener(opener) {
   if (state.turn > 0 || !state.stageReady) return;
   const session = state.session;
-  awaitingBootEntry = false;
   const openerMsg = { role: /** @type {const} */ ("assistant"), text: "…" };
   state.messages = [openerMsg];
   state.history = [
@@ -646,7 +699,12 @@ async function speakOpener(opener) {
         if (session !== state.session || state.turn > 0) return;
         revealed = true;
         openerMsg.text = opener;
-        startWordReveal(el.latestBubble, opener, info?.durationMs);
+        startWordReveal(
+          el.latestBubble,
+          opener,
+          info?.durationMs,
+          afterGreetingReveal,
+        );
       },
     });
   } catch (err) {
@@ -654,57 +712,46 @@ async function speakOpener(opener) {
   } finally {
     if (session === state.session && state.turn === 0) {
       openerMsg.text = opener;
-      if (!revealed) renderChatDock();
+      if (!revealed) {
+        renderChatDock();
+        startBackgroundPreloadOnce();
+      }
       persistActiveThread();
+    } else if (!revealed) {
+      startBackgroundPreloadOnce();
     }
-    startBackgroundPreloadOnce();
   }
 }
 
 /**
- * Waits until the foreground avatar is Ready, pre-caches either the latest
- * saved assistant line (for restored chats) or a random opener (for new chats),
- * and voices it word-by-word on the user's very first gesture.
+ * Starts the foreground avatar's greeting immediately once it reaches Ready
+ * (replaying the latest assistant line on restored chats, or speaking a random
+ * opener on new chats). Background preloading of the standby avatar starts
+ * only after this greeting completes.
  */
-function prepareBootGreeting() {
-  cancelPendingOpener?.();
+async function startBootGreeting() {
+  // Ensure first real interaction unlocks audio if autoplay was restricted.
+  const unlockOnGesture = () => {
+    window.removeEventListener("pointerdown", unlockOnGesture, { capture: true });
+    window.removeEventListener("keydown", unlockOnGesture, { capture: true });
+    kickGestureAudio();
+  };
+  window.addEventListener("pointerdown", unlockOnGesture, { capture: true });
+  window.addEventListener("keydown", unlockOnGesture, { capture: true });
+
+  await Promise.race([
+    unlockAudio(),
+    new Promise((resolve) => setTimeout(resolve, 150)),
+  ]);
+
   const lastAssistant = [...state.messages]
     .reverse()
     .find((m) => m.role === "assistant" && m.text.trim() && m.text !== "…");
-  const line = lastAssistant ? lastAssistant.text : pickRandomOpening(persona());
-
-  if (el.welcomeText) {
-    el.welcomeText.textContent = lastAssistant
-      ? `${persona().name} is ready — tap anywhere or click Speak to continue.`
-      : `${persona().name} is ready — tap anywhere or click Speak to start.`;
+  if (lastAssistant) {
+    await replayLatestAssistantLine(lastAssistant.text);
+  } else {
+    await speakOpener(pickRandomOpening(persona()));
   }
-  preload(persona().elevenVoiceId, [line], () => !awaitingBootEntry);
-
-  const onFirstGesture = (e) => {
-    cleanup();
-    const target = e.target instanceof Element ? e.target : null;
-    if (
-      target?.closest(
-        "#mic-btn, #vent-form, #new-chat-btn, #sidebar-new-chat-btn, #menu-reset-btn, #persona-grid, #history-drawer",
-      )
-    ) {
-      return;
-    }
-    awaitingBootEntry = false;
-    kickGestureAudio();
-    if (lastAssistant) replayLatestAssistantLine(line);
-    else if (state.turn === 0) speakOpener(line);
-  };
-
-  const cleanup = () => {
-    window.removeEventListener("pointerdown", onFirstGesture, { capture: true });
-    window.removeEventListener("keydown", onFirstGesture, { capture: true });
-    if (cancelPendingOpener === cleanup) cancelPendingOpener = null;
-  };
-
-  cancelPendingOpener = cleanup;
-  window.addEventListener("pointerdown", onFirstGesture, { capture: true });
-  window.addEventListener("keydown", onFirstGesture, { capture: true });
 }
 
 // ── Burdens ────────────────────────────────────────────────────────────────
@@ -871,14 +918,13 @@ el.personaGrid.addEventListener("click", async (e) => {
   const id = btn?.dataset.persona;
   if (!PERSONAS[id] || id === state.personaId || !config) return;
 
-  cancelPendingOpener?.();
-  awaitingBootEntry = false;
   kickGestureAudio();
   closeMenu();
   stopListeningForSwitch();
   bargeIn();
 
   await switchToPersona(id, { speakOnEmpty: true });
+  savePrefs();
   persistActiveThread();
 });
 
@@ -890,6 +936,7 @@ el.modeGrid.addEventListener("click", (e) => {
   state.mode = btn.dataset.mode;
   selectIn(el.modeGrid, btn);
   updateHeaderLabels();
+  savePrefs();
   persistActiveThread();
 });
 
@@ -930,8 +977,6 @@ el.threadList?.addEventListener("click", async (e) => {
   const found = state.threads.find((t) => t.id === threadId);
   if (!found) return;
 
-  cancelPendingOpener?.();
-  awaitingBootEntry = false;
   kickGestureAudio();
   closeHistoryDrawer();
   stopListeningForSwitch();
@@ -977,8 +1022,6 @@ async function submitVent(rawText) {
   const text = rawText.trim();
   if (!text || state.busy) return;
 
-  cancelPendingOpener?.();
-  awaitingBootEntry = false;
   kickGestureAudio();
   if (state.avatarTalking) bargeIn();
   setChatStatus("");
@@ -1050,11 +1093,6 @@ el.ventInput?.addEventListener("keydown", (e) => {
 });
 
 el.typeToggleBtn?.addEventListener("click", () => {
-  if (awaitingBootEntry) {
-    cancelPendingOpener?.();
-    awaitingBootEntry = false;
-    renderChatDock();
-  }
   state.typingOpen = !state.typingOpen;
   el.ventForm.hidden = !state.typingOpen;
   el.typeToggleBtn?.setAttribute("aria-expanded", String(state.typingOpen));
@@ -1103,7 +1141,6 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   e.preventDefault();
-  cancelPendingOpener?.();
   kickGestureAudio();
   bargeIn();
   if (SpeechRecognition) {
@@ -1272,11 +1309,6 @@ if (!SpeechRecognition) {
   el.ventForm.hidden = false;
 } else {
   el.micBtn?.addEventListener("click", () => {
-    cancelPendingOpener?.();
-    if (awaitingBootEntry) {
-      awaitingBootEntry = false;
-      renderChatDock();
-    }
     kickGestureAudio();
     setChatStatus("");
 
@@ -1307,8 +1339,6 @@ if (!SpeechRecognition) {
 
 // ── New Chat / Reset ───────────────────────────────────────────────────────
 function startNewChat() {
-  cancelPendingOpener?.();
-  awaitingBootEntry = false;
   kickGestureAudio();
   closeMenu();
   closeHistoryDrawer();
@@ -1318,6 +1348,7 @@ function startNewChat() {
 
   state.session += 1;
   state.activeThreadId = makeThreadId();
+  state.activeThreadCreatedAt = Date.now();
   state.turn = 0;
   state.burdens = [];
   state.history = [];
@@ -1347,6 +1378,7 @@ for (const btn of [
 
 // ── Boot ───────────────────────────────────────────────────────────────────
 (async function boot() {
+  loadPrefs();
   loadThreadsFromStorage();
   syncSettingsSelections();
   updateHeaderLabels();
@@ -1381,7 +1413,7 @@ for (const btn of [
       state.stageReady = true;
       el.stageLoading.hidden = true;
       updatePersonaStatusBadge(activeId, "ready");
-      prepareBootGreeting();
+      startBootGreeting();
     }
   } catch (err) {
     showStageFailure(err.message);
