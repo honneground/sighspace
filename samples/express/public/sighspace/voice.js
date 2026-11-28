@@ -3,6 +3,8 @@
 
 import { presentAndWaitForStart } from "./presenter.js";
 
+/** @typedef {"elevenlabs" | "perxona" | "unavailable"} VoiceSource */
+
 const cache = new Map();
 let enabled = false;
 let decodeCtx = null;
@@ -55,7 +57,10 @@ async function fetchAudio(text, voiceId, { cache: useCache = false, modelId, sig
       body: JSON.stringify({ text, voiceId, ...(modelId ? { modelId } : {}) }),
       signal,
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      console.warn(`ElevenLabs TTS returned HTTP ${res.status}. Trying Perxona voice.`);
+      return null;
+    }
     const buf = await res.arrayBuffer();
     if (!buf.byteLength) return null;
     if (useCache) cache.set(key, buf.slice(0));
@@ -95,24 +100,36 @@ export async function preload(voiceId, texts, shouldStop) {
  *   modelId?: string,
  *   signal?: AbortSignal,
  *   onVoiceStart?: (info?: { durationMs: number | null }) => void,
+ *   onVoiceSource?: (source: VoiceSource) => void,
  * }} [options]
  * @returns {Promise<ArrayBuffer | null>}
  */
 export async function speak(
   text,
   voiceId,
-  { emotion = "caring", intensity = "neutral", cache = false, modelId, signal, onVoiceStart } = {},
+  {
+    emotion = "caring",
+    intensity = "neutral",
+    cache = false,
+    modelId,
+    signal,
+    onVoiceStart,
+    onVoiceSource,
+  } = {},
 ) {
   const audio = await fetchAudio(text, voiceId, { cache, modelId, signal });
   if (signal?.aborted) return null;
   const durationMs = await measureAudioDurationMs(audio);
-  const { withAudio } = await presentAndWaitForStart(
+  const { ok, withAudio } = await presentAndWaitForStart(
     text,
     { emotion, intensity },
     audio,
     onVoiceStart ? () => onVoiceStart({ durationMs }) : undefined,
     signal,
   );
+  if (!signal?.aborted) {
+    onVoiceSource?.(ok ? (withAudio ? "elevenlabs" : "perxona") : "unavailable");
+  }
   return withAudio ? audio : null;
 }
 

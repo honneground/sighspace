@@ -167,7 +167,15 @@ let activeReveal = null;
 let standbyTimer = null;
 
 const persona = () => PERSONAS[state.personaId];
-const sayAs = (text, options) => speak(text, persona().elevenVoiceId, options);
+const sayAs = (text, options) => {
+  const { id, elevenVoiceId } = persona();
+  return speak(text, elevenVoiceId, {
+    ...options,
+    onVoiceSource: (source) => {
+      if (state.personaId === id) updateVoiceBadge(source);
+    },
+  });
+};
 const tagged = (text, turn = state.turn) =>
   `[persona=${persona().name} mode=${state.mode} turn=${turn}] ${text}`;
 
@@ -415,11 +423,18 @@ function showStageFailure(reason) {
     "The booth isn't available right now. Please refresh to try again.";
 }
 
-function updateVoiceBadge() {
+/** @param {import("./voice.js").VoiceSource} [source] */
+function updateVoiceBadge(source) {
   el.voiceBadge.className = "pill pill-subtle";
-  el.voiceBadge.textContent = elevenLabsEnabled()
-    ? `ElevenLabs · ${persona().elevenVoiceLabel}`
-    : "Perxona Voice";
+  if (source === "unavailable") {
+    el.voiceBadge.textContent = "Voice unavailable";
+  } else if (source === "perxona") {
+    el.voiceBadge.textContent = elevenLabsEnabled() ? "Perxona Voice · fallback" : "Perxona Voice";
+  } else if (source === "elevenlabs") {
+    el.voiceBadge.textContent = `ElevenLabs · ${persona().elevenVoiceLabel}`;
+  } else {
+    el.voiceBadge.textContent = elevenLabsEnabled() ? "ElevenLabs configured" : "Perxona Voice";
+  }
 }
 
 function updateHeaderLabels() {
