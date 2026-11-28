@@ -48,6 +48,16 @@ API keys**. SighSpace creates its own Connect chatbot (`[app] SighSpace Companio
 If `ADMIN_TOKEN` is set (and always on Vercel), creating that chatbot needs the admin cookie: open
 [Studio](http://localhost:8083/demos/studio/) once, enter the token, then come back.
 
+### Silero VAD pilot
+
+With ElevenLabs speech recognition configured, open [SighSpace with Silero](http://localhost:8083/?vad=silero)
+and turn on the mic. Use the same query parameter on a deployed SighSpace URL. The plain URL uses adaptive
+voice detection. Both paths keep the same pause before submission and suspend detection while the avatar speaks.
+
+`npm install` copies the pinned model and runtime into the app's static directory. If install scripts were skipped,
+run `npm run postinstall` to copy them. The browser loads these same-origin assets when you first enable the mic
+on the pilot URL and falls back to adaptive detection if Silero is unavailable.
+
 ## Layout
 
 ```text
@@ -61,7 +71,8 @@ samples/express/
 │   │   ├── api.js             server requests and the companion chatbot
 │   │   ├── presenter.js       <sv-presenter> engine loading and playback
 │   │   ├── voice.js           ElevenLabs TTS & STT with fallback
-│   │   ├── vad.js             adaptive voice-band VAD & WAV capture
+│   │   ├── vad.js             adaptive and pilot voice detection, plus WAV capture
+│   │   ├── silero.js          on-device Silero model inference
 │   │   ├── rain.js            Web Audio soundscapes
 │   │   ├── style.css
 │   │   └── PRD.md             product brief

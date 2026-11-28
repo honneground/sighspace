@@ -1,6 +1,6 @@
 # SighSpace: architecture and conventions
 
-A thin Express server plus a zero-dependency browser front end that drives Perxona's `<sv-presenter>` 3D avatar Web
+A thin Express server plus a vanilla JavaScript front end that drives Perxona's `<sv-presenter>` 3D avatar Web
 Component. Setup is in the root [`README.md`](../../README.md). [`README.md`](README.md) in this folder is the upstream
 Connect Kit server manual: still accurate for `server.mjs`, but its demo walkthroughs describe demos removed here.
 
@@ -15,7 +15,8 @@ Plain ESM, no bundler. `index.html` is the whole SighSpace page and loads `sighs
 | `api.js`       | `request()`, the app-managed chatbot, parsing its JSON replies, user-facing errors    |
 | `presenter.js` | engine loading behind the host guard, `initStage()`, `presentLine()`                  |
 | `voice.js`     | ElevenLabs TTS via `/api/elevenlabs/tts`, STT via `/api/elevenlabs/stt`, fallback      |
-| `vad.js`       | Adaptive Web Audio voice-band VAD with 350ms pre-roll and 16kHz WAV capture           |
+| `vad.js`       | Adaptive Web Audio VAD, optional Silero pilot, 350ms pre-roll and 16kHz WAV capture    |
+| `silero.js`    | Loads and runs the pinned Silero model with ONNX Runtime Web over same-origin assets  |
 | `rain.js`      | Web Audio procedural soundscapes with ducking                                         |
 
 Flow: boot restores the active thread and thread list from `localStorage` (`sighspace_threads_v1`), reads `GET /api/config` and `GET /api/connect-key`, loads the engine, and brings the selected persona on stage.

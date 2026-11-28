@@ -72,7 +72,7 @@ own key; there's no login screen.
 ## 1. Purpose
 
 `server.mjs` is a thin Express backend that authenticates with a secret Connect API key and hands the browser a publishable one.
-`public/` is a zero-dependency vanilla-JS frontend that drives the `<sv-presenter>` avatar Web Component loaded from Perxona's
+`public/` contains vanilla-JS pages that drive the `<sv-presenter>` avatar Web Component loaded from Perxona's
 CDN — the component talks to the Connect API directly using that publishable key. Together they demonstrate the happy path
 end to end:
 

@@ -1274,7 +1274,7 @@ function syncMicUI() {
     el.micBtn.setAttribute(
       "title",
       usingVad()
-        ? "Adaptive voice detection ready — tap to pause"
+        ? "Voice detection ready — tap to pause"
         : "Always-standby active — tap to pause",
     );
   } else {
@@ -1299,6 +1299,7 @@ function ensureVadInstance() {
   if (vad) return vad;
   let transcribing = false;
   const recorder = createVadRecorder({
+    useSilero: new URLSearchParams(window.location.search).get("vad") === "silero",
     canStartSpeech: () =>
       vad === recorder &&
       !transcribing &&
@@ -1308,13 +1309,13 @@ function ensureVadInstance() {
       !state.typingOpen &&
       !state.avatarTalking,
     onSpeechStart: () => {
-      if (vad !== recorder) return;
-      setChatStatus("");
-      setListening(true);
+      if (vad === recorder) setChatStatus("");
+    },
+    onStateChange: ({ speaking }) => {
+      if (vad === recorder) setListening(speaking);
     },
     onSpeechEnd: async (wavBlob) => {
       if (vad !== recorder) return;
-      setListening(false);
       if (!state.handsFree || state.busy || state.typingOpen) return;
       const { signal } = threadController;
       transcribing = true;
@@ -1336,12 +1337,14 @@ function ensureVadInstance() {
         syncMicUI();
       }
     },
-    onError: () => {
+    onError: (err) => {
       if (vad !== recorder) return;
       state.handsFree = false;
       setListening(false);
       setChatStatus(
-        "Microphone access is blocked. Check browser permissions or tap ⌨ to type.",
+        err.name === "NotAllowedError" || err.name === "SecurityError"
+          ? "Microphone access is blocked. Check browser permissions or tap ⌨ to type."
+          : "Voice detection stopped. Tap the mic to retry or tap ⌨ to type.",
       );
     },
   });

@@ -1,13 +1,14 @@
-// Adaptive Web Audio Voice-Activity Detection (VAD) + pre-roll WAV recorder.
-// Uses browser echoCancellation / noiseSuppression, tracks a dynamic voice-band
-// (300-3400Hz) ambient noise floor, keeps a 350ms pre-roll ring buffer so
-// first syllables aren't clipped, and emits a 16kHz mono PCM WAV Blob once
-// speech ends cleanly.
+// Voice activity detection with browser echo cancellation, pre-roll, and WAV capture.
+// The default detector tracks a dynamic voice-band noise floor. The Silero
+// pilot supplies speech probabilities to the same utterance recorder.
+
+import { loadSilero, SILERO_ASSETS, SILERO_FRAME_SAMPLES } from "./silero.js";
 
 const TARGET_SAMPLE_RATE = 16_000;
 const PRE_ROLL_MS = 350;
 const CALIBRATION_MS = 350;
 const ONSET_HOLD_MS = 140;
+const MAX_PENDING_SILERO_FRAMES = 8;
 
 /**
  * Downsamples mono Float32 PCM from `sourceRate` to `TARGET_SAMPLE_RATE` and
@@ -77,6 +78,7 @@ function encodeWav16k(chunks, sourceRate) {
  *   onStateChange?: (state: { running: boolean, speaking: boolean }) => void,
  *   onError?: (err: Error) => void,
  *   canStartSpeech?: () => boolean,
+ *   useSilero?: boolean,
  *   silenceEndMs?: number,
  *   minSpeechMs?: number,
  *   maxSpeechMs?: number,
@@ -88,12 +90,15 @@ export function createVadRecorder({
   onStateChange,
   onError,
   canStartSpeech = () => true,
+  useSilero = false,
   silenceEndMs = 1350,
   minSpeechMs = 350,
   maxSpeechMs = 25_000,
 } = {}) {
   let running = false;
   let speaking = false;
+  /** @type {AbortController | null} */
+  let pendingStart = null;
   /** @type {MediaStream | null} */
   let stream = null;
   /** @type {AudioContext | null} */
@@ -106,6 +111,8 @@ export function createVadRecorder({
   let processor = null;
   /** @type {GainNode | null} */
   let silentSink = null;
+  /** @type {(() => void) | null} */
+  let disposeSilero = null;
 
   let noiseFloor = 0.035;
   let startedAt = 0;
@@ -131,6 +138,8 @@ export function createVadRecorder({
   }
 
   function cleanupAudio() {
+    disposeSilero?.();
+    disposeSilero = null;
     if (processor) {
       processor.onaudioprocess = null;
       try {
@@ -173,13 +182,48 @@ export function createVadRecorder({
   }
 
   async function start() {
-    if (running) return;
+    if (running || pendingStart) return;
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error("Microphone capture is not supported in this browser.");
     }
 
+    const opening = new AbortController();
+    pendingStart = opening;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
+      await openMicrophone(opening.signal);
+      if (opening.signal.aborted) return;
+      if (useSilero) {
+        try {
+          await connectSilero(ctx, stream, opening.signal);
+          return;
+        } catch (err) {
+          if (opening.signal.aborted) return;
+          console.warn("Silero VAD could not start. Using adaptive VAD.", err);
+        }
+      }
+      connectAdaptiveDetector();
+    } catch (err) {
+      if (opening.signal.aborted) return;
+      opening.abort();
+      running = false;
+      cleanupAudio();
+      const error = err instanceof Error ? err : new Error(String(err));
+      onError?.(error);
+      throw error;
+    } finally {
+      if (pendingStart === opening) pendingStart = null;
+    }
+  }
+
+  async function openMicrophone(signal) {
+    const AudioCtx =
+      window.AudioContext || /** @type {any} */ (window).webkitAudioContext;
+    ctx = new AudioCtx();
+    // Start resuming Web Audio while the mic click still grants activation.
+    const audioReady = ctx.state === "suspended" ? ctx.resume() : Promise.resolve();
+    const streamReady = Promise.resolve().then(async () => {
+      if (signal.aborted) return;
+      const capture = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
           noiseSuppression: true,
@@ -187,19 +231,169 @@ export function createVadRecorder({
           channelCount: 1,
         },
       });
+      if (signal.aborted) {
+        for (const track of capture.getTracks()) track.stop();
+      } else {
+        stream = capture;
+      }
+    });
+    await Promise.all([audioReady, streamReady]);
+  }
+
+  function acceptAudio(allowedAtCapture = true) {
+    if (!running) return false;
+    if (allowedAtCapture && canStartSpeech()) return true;
+    preRoll.length = 0;
+    preRollSamples = 0;
+    onsetSince = 0;
+    if (speaking) {
+      resetUtterance();
+      notifyState();
+    }
+    return false;
+  }
+
+  /**
+   * @param {Float32Array} chunk
+   * @param {number} sampleRate
+   * @param {number} now
+   * @param {boolean} voiceOnset
+   * @param {boolean} voiceContinues
+   */
+  function processChunk(chunk, sampleRate, now, voiceOnset, voiceContinues) {
+    if (!speaking) {
+      preRoll.push(chunk);
+      preRollSamples += chunk.length;
+      const maxPreRollSamples = Math.floor(sampleRate * PRE_ROLL_MS / 1000);
+      while (preRollSamples > maxPreRollSamples && preRoll.length > 1) {
+        preRollSamples -= preRoll.shift().length;
+      }
+
+      if (!voiceOnset) {
+        onsetSince = 0;
+        return;
+      }
+      if (onsetSince === 0) onsetSince = now;
+      if (now - onsetSince >= ONSET_HOLD_MS) {
+        speaking = true;
+        speechStartedAt = onsetSince;
+        lastVoiceAt = now;
+        utteranceChunks = preRoll;
+        preRoll = [];
+        preRollSamples = 0;
+        notifyState();
+        onSpeechStart?.();
+      }
+      return;
+    }
+
+    utteranceChunks.push(chunk);
+    if (voiceContinues) lastVoiceAt = now;
+    if (now - lastVoiceAt >= silenceEndMs || now - speechStartedAt >= maxSpeechMs) {
+      const activeDuration = lastVoiceAt - speechStartedAt;
+      const chunksToEmit = utteranceChunks;
+      resetUtterance();
+      notifyState();
+      if (activeDuration >= minSpeechMs) {
+        onSpeechEnd?.(encodeWav16k(chunksToEmit, sampleRate));
+      }
+    }
+  }
+
+  /**
+   * @param {AudioContext} audioContext
+   * @param {MediaStream} microphone
+   * @param {AbortSignal} signal
+   */
+  async function connectSilero(audioContext, microphone, signal) {
+    if (!audioContext.audioWorklet || typeof AudioWorkletNode !== "function") {
+      throw new Error("AudioWorklet is unavailable.");
+    }
+    await audioContext.audioWorklet.addModule(new URL("vad.worklet.bundle.min.js", SILERO_ASSETS).href);
+    signal.throwIfAborted();
+    const model = await loadSilero(signal);
+    let node;
+    let input;
+    try {
+      signal.throwIfAborted();
+      node = new AudioWorkletNode(audioContext, "vad-helper-worklet", {
+        numberOfOutputs: 0,
+        channelCount: 1,
+        channelCountMode: "explicit",
+        processorOptions: { frameSamples: SILERO_FRAME_SAMPLES },
+      });
+      input = audioContext.createMediaStreamSource(microphone);
+      input.connect(node);
     } catch (err) {
-      const error = err instanceof Error ? err : new Error(String(err));
-      onError?.(error);
-      throw error;
+      node?.port.close();
+      await model.close();
+      throw err;
     }
 
-    const AudioCtx =
-      window.AudioContext || /** @type {any} */ (window).webkitAudioContext;
-    ctx = new AudioCtx();
-    if (ctx.state === "suspended") {
-      await ctx.resume().catch(() => {});
+    let stopped = false;
+    let queuedFrames = 0;
+    let queue = Promise.resolve();
+    disposeSilero = () => {
+      stopped = true;
+      input.disconnect();
+      node.port.postMessage("SPEECH_STOP");
+      node.port.close();
+      void queue.then(() => model.close()).catch((err) => {
+        console.warn("Could not release Silero VAD.", err);
+      });
+    };
+
+    /** @param {unknown} error */
+    function fallback(error) {
+      if (stopped) return;
+      console.warn("Silero VAD stopped. Using adaptive VAD.", error);
+      disposeSilero?.();
+      disposeSilero = null;
+      preRoll = [];
+      preRollSamples = 0;
+      resetUtterance();
+      try {
+        connectAdaptiveDetector();
+      } catch (err) {
+        stop();
+        onError?.(err instanceof Error ? err : new Error(String(err)));
+      }
     }
 
+    node.onprocessorerror = fallback;
+    node.port.onmessage = ({ data }) => {
+      if (stopped || data.message !== "AUDIO_FRAME") return;
+      if (queuedFrames >= MAX_PENDING_SILERO_FRAMES) {
+        fallback(new Error("Silero inference is falling behind live audio."));
+        return;
+      }
+      const allowedAtCapture = canStartSpeech();
+      const now = performance.now();
+      // Recurrent state must be read and updated in capture order.
+      queuedFrames += 1;
+      queue = queue.then(async () => {
+        if (stopped) return;
+        if (!acceptAudio(allowedAtCapture)) {
+          model.reset();
+          return;
+        }
+        const frame = new Float32Array(data.data);
+        const probability = await model.probability(frame);
+        if (stopped) return;
+        if (!acceptAudio()) {
+          model.reset();
+          return;
+        }
+        processChunk(frame, TARGET_SAMPLE_RATE, now, probability >= 0.5, probability >= 0.35);
+      }).catch(fallback).finally(() => {
+        queuedFrames -= 1;
+      });
+    };
+    running = true;
+    notifyState();
+  }
+
+  function connectAdaptiveDetector() {
     source = ctx.createMediaStreamSource(stream);
     analyser = ctx.createAnalyser();
     analyser.fftSize = 1024;
@@ -225,19 +419,14 @@ export function createVadRecorder({
       freqBins.length - 1,
       Math.ceil(4000 / binHz),
     );
-    const maxPreRollSamples = Math.floor((ctx.sampleRate * PRE_ROLL_MS) / 1000);
-
     noiseFloor = 0.035;
     startedAt = performance.now();
     running = true;
     notifyState();
 
     processor.onaudioprocess = (event) => {
-      if (!running || !analyser || !ctx) return;
-
-      const input = event.inputBuffer.getChannelData(0);
-      const chunk = new Float32Array(input.length);
-      chunk.set(input);
+      if (!analyser || !ctx || !acceptAudio()) return;
+      const chunk = new Float32Array(event.inputBuffer.getChannelData(0));
 
       analyser.getByteFrequencyData(freqBins);
 
@@ -259,76 +448,33 @@ export function createVadRecorder({
       const voiceEnergy = voiceCount > 0 ? voiceSum / voiceCount : 0;
       const noiseEnergy = noiseCount > 0 ? noiseSum / noiseCount : 0;
 
-      // Update pre-roll ring buffer while idle.
-      if (!speaking) {
-        preRoll.push(chunk);
-        preRollSamples += chunk.length;
-        while (preRollSamples > maxPreRollSamples && preRoll.length > 1) {
-          const dropped = preRoll.shift();
-          preRollSamples -= dropped ? dropped.length : 0;
-        }
-      }
-
       const now = performance.now();
       const calibrating = now - startedAt < CALIBRATION_MS;
       const startThreshold = Math.max(0.055, noiseFloor * 2.25 + 0.025);
       const continueThreshold = Math.max(0.038, noiseFloor * 1.65 + 0.015);
       const voiceDominant = voiceEnergy > noiseEnergy * 0.72;
 
-      if (!speaking) {
-        // Track ambient noise floor when speech isn't active.
-        if (voiceEnergy < startThreshold || calibrating) {
-          const alpha = calibrating ? 0.22 : 0.04;
-          noiseFloor = Math.max(
-            0.015,
-            Math.min(0.22, noiseFloor * (1 - alpha) + voiceEnergy * alpha),
-          );
-        }
-
-        if (calibrating) return;
-
-        if (voiceEnergy > startThreshold && voiceDominant && canStartSpeech()) {
-          if (onsetSince === 0) onsetSince = now;
-          if (now - onsetSince >= ONSET_HOLD_MS) {
-            speaking = true;
-            speechStartedAt = onsetSince;
-            lastVoiceAt = now;
-            utteranceChunks = [...preRoll];
-            preRoll = [];
-            preRollSamples = 0;
-            notifyState();
-            onSpeechStart?.();
-          }
-        } else {
-          onsetSince = 0;
-        }
-        return;
+      if (!speaking && (voiceEnergy < startThreshold || calibrating)) {
+        const alpha = calibrating ? 0.22 : 0.04;
+        noiseFloor = Math.max(
+          0.015,
+          Math.min(0.22, noiseFloor * (1 - alpha) + voiceEnergy * alpha),
+        );
       }
-
-      // Currently recording an utterance.
-      utteranceChunks.push(chunk);
-      if (voiceEnergy > continueThreshold && voiceDominant) {
-        lastVoiceAt = now;
-      }
-
-      const silenceElapsed = now - lastVoiceAt;
-      const speechElapsed = now - speechStartedAt;
-      if (silenceElapsed >= silenceEndMs || speechElapsed >= maxSpeechMs) {
-        const activeDuration = lastVoiceAt - speechStartedAt;
-        const chunksToEmit = utteranceChunks;
-        const sampleRate = ctx.sampleRate;
-        resetUtterance();
-        notifyState();
-
-        if (activeDuration >= minSpeechMs && chunksToEmit.length > 0) {
-          onSpeechEnd?.(encodeWav16k(chunksToEmit, sampleRate));
-        }
-      }
+      processChunk(
+        chunk,
+        ctx.sampleRate,
+        now,
+        !calibrating && voiceDominant && voiceEnergy > startThreshold,
+        voiceDominant && voiceEnergy > continueThreshold,
+      );
     };
   }
 
   function stop() {
-    if (!running && !stream && !ctx) return;
+    if (!running && !pendingStart) return;
+    pendingStart?.abort();
+    pendingStart = null;
     running = false;
     cleanupAudio();
     notifyState();

@@ -8,6 +8,7 @@
     "node": ">=22"
   },
   "scripts": {
+    "postinstall": "node scripts/copy-silero-assets.mjs",
     "predev": "node scripts/check-env.mjs",
     "prestart": "node scripts/check-env.mjs",
     "start": "node --env-file=.env server.mjs",
@@ -15,7 +16,9 @@
     "test": "node --test \"tests/**/*.test.mjs\""
   },
   "dependencies": {
-    "express": "^4.21.2"
+    "@ricky0123/vad-web": "0.0.31",
+    "express": "^4.21.2",
+    "onnxruntime-web": "1.22.0"
   },
   "devDependencies": {
     "@perxona/presenter-types": "latest"

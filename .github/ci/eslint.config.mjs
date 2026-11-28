@@ -3,6 +3,7 @@ import globals from "globals";
 
 // Paths are relative to the repository root, which is where CI runs ESLint from.
 export default [
+  { ignores: ["samples/express/public/sighspace/silero-assets/**"] },
   js.configs.recommended,
   {
     files: ["samples/**/*.mjs"],
