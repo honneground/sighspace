@@ -10,18 +10,16 @@ Plain ESM, no bundler. `index.html` is the whole SighSpace page and loads `sighs
 
 | File           | Owns                                                                                  |
 | -------------- | ------------------------------------------------------------------------------------- |
-| `app.js`       | `state`, DOM references, UI updates, event wiring, boot                               |
-| `config.js`    | personas, the chatbot prompt, breathing cycles, copy; content only                    |
+| `app.js`       | `state`, `localStorage` persistence, DOM references, UI updates, event wiring, boot   |
+| `config.js`    | personas, the chatbot prompt, copy; content only                                      |
 | `api.js`       | `request()`, the app-managed chatbot, parsing its JSON replies, user-facing errors    |
 | `presenter.js` | engine loading behind the host guard, `initStage()`, `presentLine()`                  |
 | `voice.js`     | ElevenLabs audio via `/api/elevenlabs/tts`, cached cues, `speak()` with fallback       |
-| `rain.js`      | Web Audio rain with ducking                                                           |
-| `breathing.js` | the 4-4-6 ritual loop, driven by `BREATH_CYCLES`                                      |
+| `rain.js`      | Web Audio procedural soundscapes with ducking                                         |
 
-Flow: boot reads `GET /api/config` and `GET /api/connect-key`, loads the engine, and brings the selected persona on stage.
-**Step Inside** unlocks audio and creates or finds the chatbot. Each vent turn goes to `POST /api/chatbots/:id/chat` with
-a `[persona= mode= turn=]` tag. The JSON reply gives the line, emotion, intensity and burden tag. **Let It Go** runs the
-ritual, then asks for the capsule with `CAPSULE_REQUEST`.
+Flow: boot restores the active thread and thread list from `localStorage` (`sighspace_threads_v1`), reads `GET /api/config` and `GET /api/connect-key`, loads the engine, and brings the selected persona on stage.
+First gesture unlocks audio and speaks the opener when starting a fresh thread. Each turn goes to `POST /api/chatbots/:id/chat` with
+a `[persona= mode= turn=]` tag. The JSON reply gives the line, emotion, intensity and burden tag. Users can start a **+ New Chat** anytime, and open the left **Chats** drawer to switch back to or delete earlier conversations.
 
 Conventions:
 

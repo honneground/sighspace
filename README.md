@@ -1,26 +1,23 @@
 # ☾ SighSpace
 
-**A late-night vent booth and breathing companion.** Put the day down before you sleep: talk to a 3D companion that
-listens without lecturing, says your stressors back to you as "burdens", walks you through a 4-4-6 breathing cooldown
-while those burdens dissolve, and leaves you a short spoken *Tomorrow Voice Capsule*.
+**A late-night 3D voice companion.** Talk through whatever is weighing on you with a 3D companion that listens
+naturally, asks thoughtful follow-ups, helps put setbacks into calm perspective, and keeps multi-thread conversation
+history in a left ChatGPT-style sidebar across page refreshes.
 
 Built at *Build Your Own AI Companion* (AI Tinkerers Tokyo × Perxona × +81 Builders, 28 Nov 2026) on the
 [Perxona Connect Kit](https://github.com/XRSPACE-Inc/perxona-connect-kit).
 
 ## What it does
 
-- **Two companions.** Aya (warm, gentle) and Ren (steady, grounded), each a Perxona 3D avatar with lip-sync and emotion.
-- **Two modes.** *Just Vent* only validates and gives zero advice; *Gentle Unpack* validates, then asks one soft question.
-  No toxic positivity: the prompt bans the usual clichés.
-- **Speak or type.** Voice input uses the browser's Web Speech API (`en-US`); the avatar answers aloud.
-- **Burden chips and a relief meter.** The companion tags each thing you vent about ("Broken deploy", "Endless
-  meetings") and the meter fills as you set them down.
-- **Let It Go.** Two voice-guided 4-4-6 breathing cycles; the chips dissolve on each exhale.
-- **Tomorrow Voice Capsule.** A two-sentence message for tomorrow, spoken, replayable and downloadable as an mp3.
-- **Night rain.** Ambient rain synthesised in Web Audio, ducked while either of you is speaking.
-- **Nothing is stored.** Refreshing the page erases the session.
+- **Two companions.** Aya (warm, gentle) and Ren (steady, grounded), each a preloaded Perxona 3D avatar with lip-sync and emotion.
+- **Two modes.** *Just Vent* stays in your corner and listens; *Gentle Unpack* helps you talk it through and put things in perspective.
+- **Speak or type.** Always-standby voice input uses the browser's Web Speech API (`en-US`); the avatar answers aloud with word-synced reveal.
+- **Burden tags.** Quietly captures what you've talked through in the conversation inside Space Settings.
+- **Left Conversations Sidebar & `+ New Chat`.** Open **Chats** on the top-left to switch between past threads, delete individual chats, or start a **+ New Chat** without losing prior conversations.
+- **Procedural soundscapes.** Night Rain, Fireplace, Ocean Waves, Velvet Lounge, and Sleep Pad synthesized in Web Audio with voice-aware ducking.
+- **Browser persistence.** All saved conversation threads (`sighspace_threads_v1`), burdens, companion, and mode survive page refreshes via `localStorage`.
 
-Voices come from **ElevenLabs** when `ELEVENLABS_API_KEY` is set (Sarah for Aya, George for Ren) and fall back to
+Voices come from **ElevenLabs** when `ELEVENLABS_API_KEY` is set (Sarah for Aya, Liam for Ren) and fall back to
 Perxona's built-in voice otherwise.
 
 ## Run it
@@ -64,8 +61,7 @@ samples/express/
 │   │   ├── api.js             server requests and the companion chatbot
 │   │   ├── presenter.js       <sv-presenter> engine loading and playback
 │   │   ├── voice.js           ElevenLabs TTS with fallback
-│   │   ├── rain.js            Web Audio rain
-│   │   ├── breathing.js       the 4-4-6 ritual
+│   │   ├── rain.js            Web Audio soundscapes
 │   │   ├── style.css
 │   │   └── PRD.md             product brief
 │   └── demos/studio/          upstream Studio: catalog, chatbot admin, debugging

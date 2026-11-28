@@ -50,7 +50,20 @@ export async function ensureChatbot(prefix) {
   const existing = items.find(
     (c) => c.name === name && c.status !== "disabled",
   );
-  if (existing) return existing.id;
+  if (existing) {
+    if (existing.custom_instructions !== CUSTOM_INSTRUCTIONS) {
+      try {
+        await request(
+          `/api/chatbots/${existing.id}`,
+          { custom_instructions: CUSTOM_INSTRUCTIONS },
+          "PATCH",
+        );
+      } catch (err) {
+        console.warn("Could not sync chatbot instructions:", err);
+      }
+    }
+    return existing.id;
+  }
   const created = await request("/api/chatbots", {
     name,
     custom_instructions: CUSTOM_INSTRUCTIONS,

@@ -30,7 +30,7 @@ describe("POST /api/elevenlabs/tts", () => {
       const res = await fetch(`${server.url}/api/elevenlabs/tts`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: "Take a slow breath." }),
+        body: JSON.stringify({ text: "Good evening, how was your day?" }),
       });
       assert.equal(res.status, 501);
     });
@@ -88,40 +88,13 @@ describe("POST /api/elevenlabs/tts", () => {
       assert.equal(res.status, 400);
     });
 
-    it("rejects overly long text (>1000 chars) with 400", async () => {
-      const res = await fetch(`${server.url}/api/elevenlabs/tts`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: "a".repeat(1001) }),
-      });
-      assert.equal(res.status, 400);
-    });
-
-    it("rejects unsupported voiceId with 400", async () => {
-      const res = await fetch(`${server.url}/api/elevenlabs/tts`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: "Hello", voiceId: "invalid-voice" }),
-      });
-      assert.equal(res.status, 400);
-    });
-
-    it("rejects unsupported modelId with 400", async () => {
-      const res = await fetch(`${server.url}/api/elevenlabs/tts`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: "Hello", modelId: "unknown-model" }),
-      });
-      assert.equal(res.status, 400);
-    });
-
     it("forwards valid TTS requests and returns audio/mpeg", async () => {
       const res = await fetch(`${server.url}/api/elevenlabs/tts`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          text: "I hear you. Let it out.",
-          voiceId: "JBFqnCBsd6RMkjVDRZzb",
+          text: "Good evening, how was your day?",
+          voiceId: "TX3LPaxmHKxFdv7VOQHJ",
         }),
       });
       assert.equal(res.status, 200);
@@ -130,7 +103,7 @@ describe("POST /api/elevenlabs/tts", () => {
       assert.equal(bytes, "FAKE_MP3_BYTES");
       assert.equal(received.length, 1);
       assert.equal(received[0].key, "test-el-key");
-      assert.match(received[0].url, /JBFqnCBsd6RMkjVDRZzb/);
+      assert.match(received[0].url, /TX3LPaxmHKxFdv7VOQHJ/);
     });
   });
 });

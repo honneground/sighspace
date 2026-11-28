@@ -3,220 +3,367 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>SighSpace — Late-Night Vent &amp; Breathing Companion</title>
+    <title>SighSpace — Late-Night Companion</title>
+    <link rel="icon" type="image/svg+xml" href="/sighspace/favicon.svg" />
     <link rel="stylesheet" href="/sighspace/style.css" />
   </head>
   <body>
     <div class="ambient-bg" aria-hidden="true"></div>
 
+    <!-- ── Minimal Floating Topbar ── -->
     <header class="topbar">
-      <div class="brand">
-        <span class="brand-moon" aria-hidden="true">☾</span>
-        <div>
+      <div class="topbar-left">
+        <button
+          id="history-btn"
+          class="pill pill-btn"
+          type="button"
+          aria-expanded="false"
+          aria-controls="history-drawer"
+          title="Conversation history"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <line x1="9" y1="4" x2="9" y2="20" />
+          </svg>
+          <span>Chats</span>
+        </button>
+
+        <div class="brand-pill">
+          <span class="brand-moon" aria-hidden="true">☾</span>
           <span class="brand-name">SighSpace</span>
-          <span class="brand-sub">Late-night vent booth &amp; breathing space</span>
+          <span class="brand-sep" aria-hidden="true">·</span>
+          <strong id="active-persona-label" class="brand-persona">Aya</strong>
+          <span id="active-mode-label" class="mode-tag">Just Vent</span>
         </div>
       </div>
+
       <div class="topbar-actions">
-        <span id="voice-badge" class="pill pill-subtle">Voice loading…</span>
-        <button id="rain-toggle" class="pill pill-btn" type="button" aria-pressed="false">
-          🌧 Rain: Off
+        <button
+          id="rain-toggle"
+          class="pill pill-btn"
+          type="button"
+          aria-pressed="true"
+          title="Toggle ambient background sound"
+        >
+          🌊 Ocean Waves: On
         </button>
-        <a class="demos-link" href="/demos/studio/" title="Manage avatars and chatbots">Studio</a>
+        <button
+          id="new-chat-btn"
+          class="pill pill-btn"
+          type="button"
+          title="Start a new conversation"
+        >
+          + New Chat
+        </button>
+        <button
+          id="menu-btn"
+          class="pill pill-btn menu-trigger"
+          type="button"
+          aria-expanded="false"
+          aria-controls="menu-drawer"
+          title="Open space settings"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="4" y1="7" x2="20" y2="7" />
+            <line x1="4" y1="12" x2="20" y2="12" />
+            <line x1="4" y1="17" x2="20" y2="17" />
+          </svg>
+          <span>Menu</span>
+          <span id="menu-burden-badge" class="menu-badge" hidden>0</span>
+        </button>
       </div>
     </header>
 
-    <main class="workspace">
-      <!-- ── Left: 3D Avatar Stage + Breathing Ring + Burden Chips ── -->
-      <section class="stage-column">
-        <div id="stage-frame" class="stage-frame">
-          <div id="stage-aura" class="stage-aura" aria-hidden="true"></div>
-          <sv-presenter></sv-presenter>
+    <!-- ── Full-Viewport 3D Avatar Stage ── -->
+    <main class="stage-root">
+      <div id="stage-frame" class="stage-frame">
+        <div id="stage-aura" class="stage-aura" aria-hidden="true"></div>
 
-          <div id="stage-loading" class="stage-overlay">
-            <div class="pulse-dots" aria-hidden="true">
-              <span></span><span></span><span></span>
-            </div>
-            <p>Warming up the booth…</p>
+        <!-- Dual stacked presenters for instant preloaded switching -->
+        <sv-presenter class="stage-presenter is-active" data-persona="aya"></sv-presenter>
+        <sv-presenter class="stage-presenter" data-persona="ren"></sv-presenter>
+
+        <div class="stage-vignette" aria-hidden="true"></div>
+
+        <div id="stage-loading" class="stage-overlay">
+          <div class="pulse-dots" aria-hidden="true">
+            <span></span><span></span><span></span>
           </div>
+          <p id="stage-loading-text">Inviting Aya into the booth…</p>
+        </div>
 
-          <div id="stage-failure" class="stage-overlay stage-error" hidden>
-            <p id="stage-error-text">The booth isn't available right now.</p>
-            <a class="btn btn-primary" href="/">Try again</a>
+        <div id="stage-failure" class="stage-overlay stage-error" hidden>
+          <p id="stage-error-text">The booth isn't available right now.</p>
+          <a class="btn btn-primary" href="/">Try again</a>
+        </div>
+      </div>
+
+      <!-- ── Bottom Floating Chatbox (Single Latest Bubble + Always-Standby ASR) ── -->
+      <section id="chat-dock" class="chat-dock" aria-label="Conversation">
+        <button
+          id="expand-history-btn"
+          class="expand-history-btn"
+          type="button"
+          aria-expanded="false"
+          hidden
+        >
+          ↑ Earlier
+        </button>
+
+        <ul id="chat-log" class="expanded-chat" hidden></ul>
+
+        <div id="single-bubble-wrap" class="single-bubble-wrap" aria-live="polite">
+          <div id="latest-welcome" class="latest-welcome">
+            <p id="welcome-text">Connecting to your companion…</p>
           </div>
+          <div id="latest-bubble" class="latest-bubble" hidden></div>
+        </div>
 
-          <!-- Stage 3 Breathing Overlay -->
-          <div id="breathing-overlay" class="breathing-overlay" hidden>
-            <div id="breath-ring" class="breath-ring">
-              <div class="breath-core">
-                <span id="breath-phase" class="breath-phase">Inhale</span>
-                <span id="breath-timer" class="breath-timer">4</span>
-              </div>
-            </div>
-            <p id="breath-cycle-label" class="breath-cycle">Cycle 1 of 2 · 4-4-6 Cooldown</p>
-            <button id="skip-breath-btn" class="pill pill-btn" type="button">
-              Skip to Capsule
+        <p id="chat-status" class="chat-status" hidden></p>
+
+        <div class="voice-bar">
+          <button
+            id="mic-btn"
+            class="mic-btn"
+            type="button"
+            title="Start hands-free speaking"
+            aria-label="Start hands-free speaking"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="9" y="2" width="6" height="12" rx="3" />
+              <path d="M5 10a7 7 0 0 0 14 0" />
+              <line x1="12" y1="17" x2="12" y2="22" />
+              <line x1="8" y1="22" x2="16" y2="22" />
+            </svg>
+            <span id="mic-label">Tap to speak</span>
+          </button>
+
+          <span id="asr-interim" class="asr-interim" hidden></span>
+
+          <div class="voice-bar-right">
+            <button
+              id="interrupt-btn"
+              class="composer-icon-btn"
+              type="button"
+              hidden
+              title="Pause companion voice"
+              aria-label="Pause companion voice"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <rect x="6" y="6" width="12" height="12" rx="2" />
+              </svg>
+            </button>
+
+            <button
+              id="type-toggle-btn"
+              class="composer-icon-btn"
+              type="button"
+              aria-expanded="false"
+              aria-controls="vent-form"
+              title="Type instead"
+              aria-label="Type instead"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2" y="5" width="20" height="14" rx="2" />
+                <line x1="6" y1="9" x2="6.01" y2="9" />
+                <line x1="10" y1="9" x2="10.01" y2="9" />
+                <line x1="14" y1="9" x2="14.01" y2="9" />
+                <line x1="18" y1="9" x2="18.01" y2="9" />
+                <line x1="6" y1="13" x2="6.01" y2="13" />
+                <line x1="10" y1="13" x2="14" y2="13" />
+                <line x1="18" y1="13" x2="18.01" y2="13" />
+              </svg>
             </button>
           </div>
         </div>
 
-        <div class="burden-dock">
+        <form id="vent-form" class="composer" hidden>
+          <textarea
+            id="vent-input"
+            class="vent-input"
+            rows="1"
+            placeholder="Type what happened tonight… (Enter to send)"
+            aria-label="Type message"
+          ></textarea>
+          <button
+            id="send-btn"
+            class="send-btn"
+            type="submit"
+            title="Send (Enter)"
+            aria-label="Send"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="12" y1="19" x2="12" y2="5" />
+              <polyline points="5 12 12 5 19 12" />
+            </svg>
+          </button>
+        </form>
+      </section>
+    </main>
+
+    <!-- ── Left Slide-Over Conversations Sidebar ── -->
+    <div id="history-backdrop" class="menu-backdrop" hidden></div>
+    <aside
+      id="history-drawer"
+      class="history-drawer"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Conversations"
+      hidden
+    >
+      <div class="drawer-header">
+        <div>
+          <h2>Conversations</h2>
+        </div>
+        <button id="history-close-btn" class="pill pill-btn" type="button" aria-label="Close conversations">
+          ✕
+        </button>
+      </div>
+      <div class="history-top-action">
+        <button id="sidebar-new-chat-btn" class="btn btn-primary btn-block" type="button">
+          + New Chat
+        </button>
+      </div>
+      <div class="drawer-body history-body">
+        <ul id="thread-list" class="thread-list"></ul>
+      </div>
+    </aside>
+
+    <!-- ── Slide-Over Menu Drawer (Settings & Burdens) ── -->
+    <div id="menu-backdrop" class="menu-backdrop" hidden></div>
+    <aside
+      id="menu-drawer"
+      class="menu-drawer"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Space Settings"
+      hidden
+    >
+      <div class="drawer-header">
+        <div>
+          <h2>Space Settings</h2>
+        </div>
+        <button id="menu-close-btn" class="pill pill-btn" type="button" aria-label="Close menu">
+          ✕
+        </button>
+      </div>
+
+      <div class="drawer-body">
+        <section class="drawer-section">
+          <label class="field-label">Companion</label>
+          <div id="persona-grid" class="persona-grid">
+            <button type="button" class="persona-btn is-selected" data-persona="aya">
+              <div class="persona-row">
+                <strong>Aya</strong>
+                <em class="persona-status" data-persona-status="aya">Loading…</em>
+              </div>
+              <span>Warm &amp; gentle</span>
+              <small>Soft, reassuring</small>
+            </button>
+            <button type="button" class="persona-btn" data-persona="ren">
+              <div class="persona-row">
+                <strong>Ren</strong>
+                <em class="persona-status" data-persona-status="ren">Standby</em>
+              </div>
+              <span>Steady &amp; grounded</span>
+              <small>Low, unhurried</small>
+            </button>
+          </div>
+        </section>
+
+        <section class="drawer-section">
+          <label class="field-label">Response style</label>
+          <div id="mode-grid" class="mode-grid">
+            <button type="button" class="mode-btn is-selected" data-mode="vent">
+              <strong>Just Vent</strong>
+              <span>Stay in my corner and listen.</span>
+            </button>
+            <button type="button" class="mode-btn" data-mode="unpack">
+              <strong>Gentle Unpack</strong>
+              <span>Help me talk it through and put it in perspective.</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="drawer-section">
+          <label class="field-label" for="rain-volume">Ambient Sound</label>
+          <div class="sound-card">
+            <div class="sound-row">
+              <div>
+                <strong>Background Audio</strong>
+                <span>Original procedural soundscapes</span>
+              </div>
+              <button id="menu-rain-toggle" class="pill pill-btn" type="button" aria-pressed="true">
+                🌊 Ocean Waves: On
+              </button>
+            </div>
+
+            <div id="sound-preset-grid" class="sound-preset-grid">
+              <button type="button" class="preset-btn" data-preset="rain">
+                <span>🌧 Night Rain</span>
+                <small>Soft window rain</small>
+              </button>
+              <button type="button" class="preset-btn" data-preset="fireplace">
+                <span>🔥 Fireplace</span>
+                <small>Warm hearth &amp; crackle</small>
+              </button>
+              <button type="button" class="preset-btn is-selected" data-preset="ocean">
+                <span>🌊 Ocean Waves</span>
+                <small>Slow midnight tide</small>
+              </button>
+              <button type="button" class="preset-btn" data-preset="velvet">
+                <span>🎷 Velvet Lounge</span>
+                <small>Intimate late-night chords</small>
+              </button>
+              <button type="button" class="preset-btn" data-preset="lullaby">
+                <span>🌙 Sleep Pad</span>
+                <small>Deep warm drift</small>
+              </button>
+            </div>
+
+            <div class="volume-row">
+              <span>Volume</span>
+              <input id="rain-volume" class="volume-slider" type="range" min="0" max="100" value="70" />
+            </div>
+
+            <div class="headphones-row">
+              <div>
+                <strong>Headphones Mode</strong>
+                <span>Keep BGM steady while you speak</span>
+              </div>
+              <button
+                id="headphones-toggle"
+                class="pill pill-btn"
+                type="button"
+                aria-pressed="false"
+              >
+                🔊 Speakers
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section class="drawer-section">
           <div class="burden-header">
-            <span>What you've set down tonight</span>
+            <label class="field-label">What you've set down tonight</label>
             <span id="burden-count" class="burden-count">Nothing yet</span>
           </div>
           <div id="burden-chips" class="burden-chips">
-            <span class="burden-empty">Speak or type whenever you're ready.</span>
+            <span class="burden-empty">Speak whenever you're ready.</span>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
 
-      <!-- ── Right: Setup / Venting Chat / Tomorrow Capsule ── -->
-      <section class="panel-column">
-        <!-- Stage 1: Setup Card -->
-        <div id="setup-card" class="card setup-card">
-          <div class="eyebrow">No toxic positivity · Burn after venting</div>
-          <h1>Put the day down before you sleep.</h1>
-          <p class="lede">
-            Vent freely—out loud or in text. Your companion listens without
-            lecturing, mirrors how it feels, and helps you breathe it out.
-          </p>
-
-          <div class="field-group">
-            <label class="field-label">Choose who's with you tonight</label>
-            <div id="persona-grid" class="persona-grid">
-              <button type="button" class="persona-btn is-selected" data-persona="aya">
-                <strong>Aya</strong>
-                <span>Warm &amp; gentle</span>
-                <small>Soft, reassuring</small>
-              </button>
-              <button type="button" class="persona-btn" data-persona="ren">
-                <strong>Ren</strong>
-                <span>Steady &amp; grounded</span>
-                <small>Low, unhurried</small>
-              </button>
-            </div>
-          </div>
-
-          <div class="field-group">
-            <label class="field-label">How should I respond?</label>
-            <div id="mode-grid" class="mode-grid">
-              <button type="button" class="mode-btn is-selected" data-mode="vent">
-                <strong>Just Vent</strong>
-                <span>Pure empathy. Zero advice or fixes.</span>
-              </button>
-              <button type="button" class="mode-btn" data-mode="unpack">
-                <strong>Gentle Unpack</strong>
-                <span>Validate first, then one soft question.</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="setup-rain-row">
-            <div>
-              <strong>Night Rain</strong>
-              <span>Soft ambient rain while you unwind</span>
-            </div>
-            <button id="setup-rain-toggle" class="pill pill-btn" type="button" aria-pressed="false">
-              🌧 Rain: Off
-            </button>
-          </div>
-
-          <p id="setup-error" class="error-banner" hidden></p>
-
-          <button id="enter-btn" class="btn btn-primary btn-lg" type="button" disabled>
-            Loading booth…
+      <div class="drawer-footer">
+        <span id="voice-badge" class="pill pill-subtle">Voice loading…</span>
+        <div class="drawer-footer-actions">
+          <button id="menu-reset-btn" class="btn btn-ghost btn-sm" type="button">
+            + New Chat
           </button>
+          <a class="demos-link" href="/demos/studio/" title="Manage avatars and chatbots">Studio</a>
         </div>
-
-        <!-- Stage 2: Venting Room -->
-        <div id="vent-card" class="card vent-card" hidden>
-          <div class="vent-header">
-            <div>
-              <strong id="active-persona-label">Aya</strong>
-              <span id="active-mode-label" class="mode-tag">Just Vent</span>
-            </div>
-            <div class="relief-wrap">
-              <div class="relief-meta">
-                <span>Weight unloaded</span>
-                <strong id="relief-label">Ready</strong>
-              </div>
-              <div class="relief-track">
-                <div id="relief-fill" class="relief-fill" style="width: 0%"></div>
-              </div>
-            </div>
-          </div>
-
-          <div id="breathing-panel-note" class="breathing-panel-note" hidden>
-            <p class="breathing-note-title">Follow the ring. Nothing to do right now.</p>
-            <p class="breathing-note-sub">Let your shoulders drop as each burden dissolves.</p>
-          </div>
-
-          <ul id="chat-log" class="chat-log" aria-live="polite"></ul>
-
-          <form id="vent-form" class="vent-form">
-            <textarea
-              id="vent-input"
-              class="vent-input"
-              rows="2"
-              placeholder="Tell me what happened tonight… (Enter to send)"
-            ></textarea>
-            <div class="vent-actions">
-              <div class="vent-actions-left">
-                <button id="mic-btn" class="btn btn-ghost" type="button" title="Speak aloud">
-                  🎙 Speak
-                </button>
-                <button
-                  id="interrupt-btn"
-                  class="btn btn-ghost btn-icon"
-                  type="button"
-                  disabled
-                  title="Pause voice"
-                  aria-label="Pause voice"
-                >
-                  ⏹
-                </button>
-              </div>
-              <div class="vent-actions-right">
-                <button id="cooldown-btn" class="btn btn-ghost" type="button">
-                  ☾ Let It Go
-                </button>
-                <button id="send-btn" class="btn btn-primary" type="submit">
-                  Send
-                </button>
-              </div>
-            </div>
-          </form>
-        </div>
-
-        <!-- Stage 3 End: Tomorrow Voice Capsule -->
-        <div id="capsule-card" class="card capsule-card" hidden>
-          <div class="eyebrow">Tonight You Set Down</div>
-          <h2>You made it through today. Rest easy.</h2>
-
-          <div id="capsule-burdens" class="capsule-burdens"></div>
-
-          <blockquote id="capsule-quote" class="capsule-quote">
-            “Recording your Tomorrow Voice Capsule…”
-          </blockquote>
-
-          <div class="capsule-actions">
-            <button id="replay-capsule-btn" class="btn btn-primary" type="button" disabled>
-              ▶ Replay Capsule
-            </button>
-            <button id="download-capsule-btn" class="btn btn-soft" type="button" hidden>
-              ⬇ Download .mp3
-            </button>
-            <button id="reset-session-btn" class="btn btn-ghost" type="button">
-              Start Fresh
-            </button>
-          </div>
-          <p class="privacy-note">
-            Nothing is saved on our servers. Refreshing erases tonight's session completely.
-          </p>
-        </div>
-      </section>
-    </main>
+      </div>
+    </aside>
 
     <script type="module" src="/sighspace/app.js"></script>
   </body>

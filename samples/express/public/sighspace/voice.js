@@ -5,6 +5,7 @@ import { presentAndWaitForStart } from "./presenter.js";
 
 const cache = new Map();
 let enabled = false;
+let decodeCtx = null;
 
 /** Turns ElevenLabs on or off; follows GET /api/config → elevenlabs. */
 export function setElevenLabsEnabled(on) {
@@ -12,6 +13,28 @@ export function setElevenLabsEnabled(on) {
 }
 
 export const elevenLabsEnabled = () => enabled;
+
+/**
+ * Decodes `audio` to measure its spoken duration in milliseconds (for word-by-word
+ * subtitle pacing). Returns null if decoding is unavailable or fails.
+ * @param {ArrayBuffer | null} audio
+ * @returns {Promise<number | null>}
+ */
+async function measureAudioDurationMs(audio) {
+  if (!audio) return null;
+  try {
+    if (!decodeCtx) {
+      const AudioCtx =
+        window.AudioContext || /** @type {any} */ (window).webkitAudioContext;
+      if (!AudioCtx) return null;
+      decodeCtx = new AudioCtx();
+    }
+    const decoded = await decodeCtx.decodeAudioData(audio.slice(0));
+    return decoded?.duration ? Math.round(decoded.duration * 1000) : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * mp3 bytes for `text`, or null when ElevenLabs is off or fails. With
@@ -58,10 +81,17 @@ export async function preload(voiceId, texts, shouldStop) {
 
 /**
  * Says `text` in `voiceId` and resolves once it starts playing; `onVoiceStart`
- * fires at that moment. Returns the ElevenLabs audio if that is what played.
+ * fires at that moment with `{ durationMs }`. Returns the ElevenLabs audio if
+ * that is what played.
  * @param {string} text
  * @param {string} voiceId
- * @param {{ emotion?: string, intensity?: string, cache?: boolean, modelId?: string, onVoiceStart?: () => void }} [options]
+ * @param {{
+ *   emotion?: import('@perxona/presenter-types').PresentationEmotion,
+ *   intensity?: import('@perxona/presenter-types').PresentationIntensity,
+ *   cache?: boolean,
+ *   modelId?: string,
+ *   onVoiceStart?: (info?: { durationMs: number | null }) => void,
+ * }} [options]
  * @returns {Promise<ArrayBuffer | null>}
  */
 export async function speak(
@@ -70,11 +100,12 @@ export async function speak(
   { emotion = "caring", intensity = "neutral", cache = false, modelId, onVoiceStart } = {},
 ) {
   const audio = await fetchAudio(text, voiceId, { cache, modelId });
+  const durationMs = await measureAudioDurationMs(audio);
   const { withAudio } = await presentAndWaitForStart(
     text,
     { emotion, intensity },
     audio,
-    onVoiceStart,
+    onVoiceStart ? () => onVoiceStart({ durationMs }) : undefined,
   );
   return withAudio ? audio : null;
 }

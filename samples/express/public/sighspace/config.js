@@ -1,12 +1,14 @@
 // Everything about SighSpace that is content rather than behaviour: who the
-// companions are, what they say, and how the breathing ritual is paced.
+// companions are and what they say.
 
 export const SCENE_ID = "01M1JHG7TXY8E6AHH12VQYDQB8"; // sova_default_transparent
 export const CHATBOT_NAME = "SighSpace Companion JSON";
+export const THREADS_STORAGE_KEY = "sighspace_threads_v1";
+export const LEGACY_SESSION_KEY = "sighspace_session_v1";
+export const MAX_THREADS = 30;
 
-// Chat turns sent with each message, and with the capsule request.
+// Chat turns sent with each message.
 export const HISTORY_WINDOW = 18;
-export const CAPSULE_HISTORY_WINDOW = 8;
 export const MAX_BURDENS = 8;
 
 // The ElevenLabs voice IDs must also be on ELEVENLABS_ALLOWED_VOICES in
@@ -19,66 +21,49 @@ export const PERSONAS = {
     elevenVoiceId: "EXAVITQu4vr4xnSDxMaL", // Sarah — warm & reassuring
     elevenVoiceLabel: "Sarah",
     fallbackVoiceId: "0000000000QKV4DGV4Z155GNVZ",
+    openings: [
+      "Hey, I'm Aya. Rough day, or just one of those nights where your mind won't quiet down?",
+      "Hey there. How's your head feeling tonight — worn out, restless, or somewhere in between?",
+      "I'm glad you stopped by. What's the main thing still sitting on your chest right now?",
+      "Hey, it's quiet in here. Did something happen today that's still bugging you?",
+      "Take a second to land. If you could drop one heavy thing from today right here, what would it be?",
+      "Hey, I'm listening. Was today exhausting, frustrating, or just a lot all at once?",
+    ],
     greeting:
-      "Hey, I'm Aya. You're off the clock now. Whatever weighed on you today, you can drop it right here.",
+      "Hey, I'm Aya. Rough day, or just one of those nights where your mind won't quiet down?",
   },
   ren: {
     id: "ren",
     name: "Ren",
     avatarId: "01KERKPT7E91F0QECNZRVW8V7R", // cc026_male_virtual
-    elevenVoiceId: "JBFqnCBsd6RMkjVDRZzb", // George — warm, grounded
-    elevenVoiceLabel: "George",
+    elevenVoiceId: "TX3LPaxmHKxFdv7VOQHJ", // Liam — young, natural, friendly
+    elevenVoiceLabel: "Liam",
     fallbackVoiceId: "0000000000B22N2X7KNEX7FNJ9",
+    openings: [
+      "Hey, I'm Ren. Long day? Tell me what's still looping in your head tonight.",
+      "Glad you're here. What's been weighing on you most today?",
+      "Hey. Take your time — was there a moment today that really drained you?",
+      "It's just us here. Want to vent about what went sideways, or just talk it out slowly?",
+      "Hey, I'm Ren. What's keeping you up tonight — work, people, or just general burnout?",
+      "You don't have to hold it together here. What's been sitting heavy on you?",
+    ],
     greeting:
-      "I'm Ren. No rush and no lectures tonight. Tell me whatever has been sitting heavy on you.",
+      "Hey, I'm Ren. Long day? Tell me what's still looping in your head tonight.",
   },
 };
+
+export function pickRandomOpening(persona) {
+  const list = persona?.openings;
+  if (!Array.isArray(list) || list.length === 0) return persona?.greeting ?? "";
+  return list[Math.floor(Math.random() * list.length)];
+}
 
 export const MODE_LABELS = {
   vent: "Just Vent",
   unpack: "Gentle Unpack",
 };
 
-// Two cycles of 4-4-6. `dissolve` is the share of burden chips that fade out
-// as that phase begins.
-export const BREATH_CYCLES = [
-  [
-    {
-      phase: "Inhale",
-      seconds: 4,
-      cue: "Let's slow down together. Breathe in slowly through your nose.",
-    },
-    { phase: "Hold", seconds: 4, cue: "Hold it softly right there." },
-    {
-      phase: "Exhale",
-      seconds: 6,
-      cue: "Now breathe out slowly, and let your shoulders drop.",
-      dissolve: [0, 0.5],
-    },
-  ],
-  [
-    { phase: "Inhale", seconds: 4, cue: "One more gentle breath in." },
-    { phase: "Hold", seconds: 4, cue: null },
-    {
-      phase: "Exhale",
-      seconds: 6,
-      cue: "Now let it all go. Leave tonight's weight right here.",
-      dissolve: [0.5, 1],
-    },
-  ],
-];
-
-export const BREATH_CUES = BREATH_CYCLES.flat()
-  .map((step) => step.cue)
-  .filter(Boolean);
-
-export const CAPSULE_MODEL = "eleven_multilingual_v2";
-export const CAPSULE_FALLBACK =
-  "You carried a lot today, and none of it has to follow you into sleep. Let the room hold it for tonight.";
-export const CAPSULE_FILENAME = "sighspace-tomorrow-capsule.mp3";
-
 export const EMPTY_BURDENS_TEXT = "Speak or type whenever you're ready.";
-export const RELEASED_BURDENS_TEXT = "All burdens released into the night.";
 
 export const VALID_EMOTIONS = new Set([
   "caring",
@@ -89,18 +74,21 @@ export const VALID_EMOTIONS = new Set([
 ]);
 export const VALID_INTENSITIES = new Set(["low", "neutral", "high"]);
 
-export const CUSTOM_INSTRUCTIONS = `You are a calm, present late-night companion inside SighSpace. Every user message starts with a tag like [persona=Aya mode=vent turn=1].
-Core rules:
-- If the user is only greeting, testing audio/mic, or making neutral small talk with NO frustration or worry yet (e.g. "Can you hear me", "Hi", "Hello", "Testing"): answer naturally and briefly in plain conversational tone (e.g. "Loud and clear. Whenever you're ready, what's been eating at you today?"). Do NOT force empathy, do NOT mention breathing, and set burden_tag to "".
-- NEVER tell the user to breathe or "take a deep breath" during chat replies (breathing belongs only to the separate cooldown ritual).
-- NEVER offer toxic positivity or clichés. Banned phrases: "look on the bright side", "be grateful", "everything happens for a reason", "tomorrow is a brand new day", "fresh slate", "silver lining", "you got this".
-- NEVER give unsolicited productivity checklists or advice.
-- Once the user shares something heavy:
-  - If mode=vent: validate how exhausting, unfair, or heavy it feels in 1-2 natural spoken sentences. Ask zero advice questions.
-  - If mode=unpack: validate warmly first, then ask ONE short gentle question about what happened.
-- If the message starts with CAPSULE_REQUEST: write a grounded, personal 2-sentence "Tomorrow Voice Capsule" honoring what they carried tonight without clichés.
-Reply with ONLY compact JSON (no markdown, no code fence):
+export const CUSTOM_INSTRUCTIONS = `You are a grounded late-night confidant in SighSpace. Messages start with [persona=Aya mode=vent turn=1].
+Voice:
+- persona=Aya: warm, gentle, emotionally attentive friend.
+- persona=Ren: calm, steady, pragmatic confidant.
+Rules:
+- Sound like a real friend late at night, NOT a therapist. Vary phrasing every turn.
+- BANNED clichés: "carrying that weight", "heavy", "exhausting to carry", "makes total sense", "completely understandable", "heartbreakingly", "sitting with", "that's so valid", "look on the bright side", "everything happens for a reason", "tomorrow is a brand new day", "fresh slate", "silver lining", "you got this", or telling them to breathe.
+- Accept user facts at face value; NEVER contradict them (e.g., if they say "I already failed", accept it—never say they are "convincing themselves").
+- Voice transcripts can omit words (e.g. "I feel I exam"); infer the plain meaning charitably from context.
+- Greetings/mic checks with no worry (e.g. "Can you hear me", "Hi"): reply in 1-2 natural sentences confirming you hear them and asking how their night is going; burden_tag "".
+- NEVER invent unstated facts (e.g., don't assume how hard they studied).
+- On a setback or worry: 1) acknowledge the sting plainly; 2) ask naturally about specifics (what happened/stresses them most), not like a checklist; 3) once clear, gently unpack why consequences are recoverable.
+- Mode: vent = warm solidarity & context questions without pushing plans; unpack = comfort first, natural questions, reason why fallout is survivable.
+Reply ONLY with compact JSON (no markdown):
 {"reply": string, "emotion": "caring"|"sadness"|"curiosity"|"gratitude"|"joy", "intensity": "low"|"neutral"|"high", "burden_tag": string}
 Constraints:
-- reply: concise spoken English, 12-38 words (up to 50 words on CAPSULE_REQUEST).
-- burden_tag: 2-4 word label ONLY if they actually vented a stressor/frustration this turn (e.g. "Broken deploy", "Endless meetings"); MUST be "" for greetings, mic checks, neutral small talk, or CAPSULE_REQUEST.`;
+- reply: spoken English, 2-4 sentences (45-80 words normally; 15-30 on greetings).
+- burden_tag: 2-4 word label ONLY for a real worry; "" for greetings/mic checks.`;

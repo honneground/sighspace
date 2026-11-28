@@ -1344,7 +1344,7 @@ const ELEVENLABS_MAX_CHARS = 1000;
 // The list is what stops this route from spending credits on any voice.
 const ELEVENLABS_ALLOWED_VOICES = new Set([
   "EXAVITQu4vr4xnSDxMaL", // Sarah — Aya, warm and reassuring
-  "JBFqnCBsd6RMkjVDRZzb", // George — Ren, steady and grounded
+  "TX3LPaxmHKxFdv7VOQHJ", // Liam — Ren, young and natural
 ]);
 const ELEVENLABS_DEFAULT_VOICE = "EXAVITQu4vr4xnSDxMaL";
 const ELEVENLABS_VOICE_SETTINGS = {
