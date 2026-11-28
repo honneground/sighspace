@@ -823,6 +823,7 @@ app.get(
     res.json({
       mock: USE_MOCK,
       chat: Boolean(process.env.LLM_API_KEY),
+      elevenlabs: Boolean(process.env.ELEVENLABS_API_KEY),
       presenterUrl: PRESENTER_URL,
       fixedTarget: target,
       chatbotId,
@@ -1315,6 +1316,121 @@ app.post("/api/chat", async (req, res) => {
     res
       .status(err.status ?? 502)
       .json({ error: "LLM upstream unreachable", message: String(err) });
+  }
+});
+
+// ── ElevenLabs TTS proxy (SighSpace) ───────────────────────────────────────
+const ELEVENLABS_API_BASE_URL =
+  process.env.ELEVENLABS_API_BASE_URL || "https://api.elevenlabs.io";
+const ELEVENLABS_ALLOWED_MODELS = new Set([
+  "eleven_flash_v2_5",
+  "eleven_turbo_v2_5",
+  "eleven_multilingual_v2",
+]);
+// An ELEVENLABS_MODEL outside the list would make every default request a
+// 400, so it falls back (with a warning) instead.
+const ELEVENLABS_DEFAULT_MODEL = (() => {
+  const configured = process.env.ELEVENLABS_MODEL;
+  if (!configured || ELEVENLABS_ALLOWED_MODELS.has(configured)) {
+    return configured || "eleven_flash_v2_5";
+  }
+  console.warn(
+    `ELEVENLABS_MODEL=${configured} is not one of ${[...ELEVENLABS_ALLOWED_MODELS].join(", ")}; using eleven_flash_v2_5`,
+  );
+  return "eleven_flash_v2_5";
+})();
+const ELEVENLABS_MAX_CHARS = 1000;
+// The voices SighSpace's personas use (PERSONAS in public/sighspace/config.js).
+// The list is what stops this route from spending credits on any voice.
+const ELEVENLABS_ALLOWED_VOICES = new Set([
+  "EXAVITQu4vr4xnSDxMaL", // Sarah — Aya, warm and reassuring
+  "JBFqnCBsd6RMkjVDRZzb", // George — Ren, steady and grounded
+]);
+const ELEVENLABS_DEFAULT_VOICE = "EXAVITQu4vr4xnSDxMaL";
+const ELEVENLABS_VOICE_SETTINGS = {
+  stability: 0.62,
+  similarity_boost: 0.8,
+  style: 0.35,
+  use_speaker_boost: true,
+};
+
+/**
+ * The validated `{ text, voiceId, modelId }` of a TTS request body, or
+ * `{ error }` with the reason it is refused.
+ */
+function parseTtsRequest(body) {
+  const text = typeof body?.text === "string" ? body.text.trim() : "";
+  if (!text) return { error: "'text' must be a non-empty string." };
+  if (text.length > ELEVENLABS_MAX_CHARS)
+    return { error: `'text' must be ${ELEVENLABS_MAX_CHARS} characters or fewer.` };
+
+  const voiceId = body.voiceId || ELEVENLABS_DEFAULT_VOICE;
+  if (!ELEVENLABS_ALLOWED_VOICES.has(voiceId))
+    return { error: "Unsupported ElevenLabs voiceId." };
+
+  const modelId = body.modelId || ELEVENLABS_DEFAULT_MODEL;
+  if (!ELEVENLABS_ALLOWED_MODELS.has(modelId))
+    return { error: "Unsupported ElevenLabs modelId." };
+
+  return { text, voiceId, modelId };
+}
+
+// POST /api/elevenlabs/tts  { text, voiceId?, modelId? } → audio/mpeg
+// Keeps ELEVENLABS_API_KEY server-side. Without it the route answers 501 and
+// SighSpace falls back to the presenter's own voice.
+app.post("/api/elevenlabs/tts", async (req, res) => {
+  const apiKey = process.env.ELEVENLABS_API_KEY;
+  if (!apiKey) {
+    res.status(501).json({
+      error: "ELEVENLABS_API_KEY not configured. Set it in .env to enable ElevenLabs TTS.",
+    });
+    return;
+  }
+
+  const parsed = parseTtsRequest(req.body);
+  if (parsed.error) {
+    res.status(400).json({ error: parsed.error });
+    return;
+  }
+  const { text, voiceId, modelId } = parsed;
+
+  try {
+    const upstream = await fetch(
+      `${ELEVENLABS_API_BASE_URL}/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`,
+      {
+        method: "POST",
+        headers: {
+          "xi-api-key": apiKey,
+          "Content-Type": "application/json",
+          Accept: "audio/mpeg",
+        },
+        body: JSON.stringify({
+          text,
+          model_id: modelId,
+          voice_settings: ELEVENLABS_VOICE_SETTINGS,
+        }),
+        signal: AbortSignal.timeout(15_000),
+      },
+    );
+
+    if (!upstream.ok) {
+      const detail = await upstream.text().catch(() => "");
+      console.error(
+        `POST /api/elevenlabs/tts → ${upstream.status}: ${formatLogText(detail.slice(0, 200))}`,
+      );
+      // A refused key or exhausted quota is this server's problem, not the
+      // browser's request, so only rate limiting keeps its status.
+      res.status(upstream.status === 429 ? 429 : 502).json({
+        error: "ElevenLabs TTS request failed.",
+      });
+      return;
+    }
+
+    res.set({ "Content-Type": "audio/mpeg", "Cache-Control": "no-store" });
+    res.send(Buffer.from(await upstream.arrayBuffer()));
+  } catch (err) {
+    console.error(`POST /api/elevenlabs/tts → 502: ${formatLogText(err.message)}`);
+    res.status(502).json({ error: "ElevenLabs upstream unreachable." });
   }
 });
 

@@ -1,0 +1,16 @@
+# Reference docs kept locally, not versioned.
+# Perxona API / handbook (regenerate from https://connect.perxona.ai/):
+/docs/en/
+/docs/ja/
+/docs/zh-tw/
+/llms.txt
+/llms-full.txt
+/samples/express/docs/openapi.yaml
+
+# Hackathon (2026-11-28) notes:
+/Builder-Playbook.md
+/ElevenLabs-Credits.md
+/HACKATHON_NOTES.md
+/HACKATHON.zh-TW.md
+/Perxona-Handbook.md
+/today.md

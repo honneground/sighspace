@@ -37,9 +37,7 @@ function requireTrustedPresenterUrl(raw) {
   const { hostname, protocol } = url;
   const refused = `Refusing the presenter engine from ${protocol}//${hostname}`;
   if (!ALLOWED_PRESENTER_HOSTS.has(hostname))
-    throw new Error(
-      `${refused}: add its host to ALLOWED_PRESENTER_HOSTS in app.js`,
-    );
+    throw new Error(`${refused}: add its host to ALLOWED_PRESENTER_HOSTS`);
   const local = LOCAL_HOSTS.has(hostname) && protocol === "http:";
   if (protocol !== "https:" && !local)
     throw new Error(`${refused}: it must load over https`);

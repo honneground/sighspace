@@ -3,121 +3,221 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Perxona Connect Kit</title>
-    <style>
-      body {
-        font-family:
-          system-ui,
-          -apple-system,
-          sans-serif;
-        max-width: 40rem;
-        margin: 4rem auto;
-        padding: 0 1.5rem;
-        color: #1a1a1a;
-        line-height: 1.7;
-      }
-      h1 {
-        font-size: 1.5rem;
-        margin-bottom: 1.25rem;
-      }
-      ul {
-        padding-left: 1.25rem;
-      }
-      li {
-        margin-bottom: 1rem;
-      }
-      li:last-child {
-        margin-bottom: 0;
-      }
-      a {
-        color: #6a5ae0;
-      }
-      .badge {
-        display: inline-block;
-        margin-left: 0.15rem;
-        padding: 0.1rem 0.45rem;
-        border-radius: 999px;
-        background: #6a5ae0;
-        color: #fff;
-        font-size: 0.7rem;
-        font-weight: 700;
-        letter-spacing: 0.02em;
-        vertical-align: 0.1em;
-      }
-      .prereq {
-        display: block;
-        margin-top: 0.5rem;
-        padding: 0.5rem 0.7rem;
-        border-left: 3px solid #d97706;
-        background: #fffbeb;
-        border-radius: 0 4px 4px 0;
-        font-size: 0.9rem;
-        line-height: 1.5;
-      }
-    </style>
+    <title>SighSpace — Late-Night Vent &amp; Breathing Companion</title>
+    <link rel="stylesheet" href="/sighspace/style.css" />
   </head>
   <body>
-    <h1>Perxona Connect Kit — Demos</h1>
-    <p>
-      Two demos, plus one product built on them. All hold a conversation the
-      avatar speaks aloud, on the same backend in <code>server.mjs</code> and
-      the same <code>&lt;sv-presenter&gt;</code> component — what differs is
-      which side of the work you are looking at.
-      <strong>Take them in order:</strong>
-      the chatbot you make in the first is the one the second answers through;
-      the third creates its own.
-    </p>
-    <ul>
-      <li>
-        <a href="demos/studio/">Studio</a>
-        <span class="badge">Start here</span> —
-        <strong>the console you build it from.</strong> Browse the catalog,
-        create and edit chatbots with knowledge files and function tools,
-        interrupt the avatar mid-sentence, watch the SDK's events in a live
-        timeline. A switch chooses who runs the model: a Connect-hosted chatbot
-        or your own <code>LLM_API_KEY</code> — flip it mid-conversation and the
-        same history carries over.
-      </li>
-      <li>
-        <a href="demos/embed/">Embed</a> —
-        <strong>what it looks like once it is live.</strong> A product site with
-        an avatar answering questions on it. No controls, no settings, nothing
-        on the page about its own configuration: the avatar and the chatbot are
-        already chosen by the time a visitor arrives.
-        <span id="embed-prereq" class="prereq" hidden>
-          <strong>Studio first.</strong> Embed answers through a Connect
-          chatbot, and a new account doesn't have one yet — that's the normal
-          first step, not a problem. <a href="demos/studio/">Open Studio</a>,
-          press <strong>Save</strong> on the form it opens for you, then come
-          back here.
-        </span>
-      </li>
-      <li>
-        <a href="demos/interview/">InterviewCoach</a> —
-        <strong>a product built on the kit.</strong> A mock job interview in
-        English, 日本語 or 繁體中文: the avatar asks five questions, reacts to
-        each answer with an emotion the app chooses from the score, and ends
-        with a report. Creates its own Connect chatbot on first run, so it needs
-        no Studio step. See <a href="demos/interview/README.md">its README</a>.
-      </li>
-    </ul>
-    <!-- The one thing this page checks. Embed consumes a chatbot; Studio is
-         where you make one, and a brand-new organization has none — so without
-         this a participant clicks the first demo and gets a product page with a
-         hole in it, with the explanation only in a terminal or a devtools
-         console they may not have open. Embed's own page stays silent about its
-         configuration by design; this page is for the developer, never for a
-         visitor, so it is the right place to say it. -->
-    <script type="module">
-      const prereq = document.getElementById("embed-prereq");
-      try {
-        const { chatbotId, mock } = await fetch("/api/config").then((r) =>
-          r.json(),
-        );
-        prereq.hidden = mock || Boolean(chatbotId);
-      } catch {
-        prereq.hidden = true; // server unreachable is a different problem
-      }
-    </script>
+    <div class="ambient-bg" aria-hidden="true"></div>
+
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-moon" aria-hidden="true">☾</span>
+        <div>
+          <span class="brand-name">SighSpace</span>
+          <span class="brand-sub">Late-night vent booth &amp; breathing space</span>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="voice-badge" class="pill pill-subtle">Voice loading…</span>
+        <button id="rain-toggle" class="pill pill-btn" type="button" aria-pressed="false">
+          🌧 Rain: Off
+        </button>
+        <a class="demos-link" href="/demos/studio/" title="Manage avatars and chatbots">Studio</a>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <!-- ── Left: 3D Avatar Stage + Breathing Ring + Burden Chips ── -->
+      <section class="stage-column">
+        <div id="stage-frame" class="stage-frame">
+          <div id="stage-aura" class="stage-aura" aria-hidden="true"></div>
+          <sv-presenter></sv-presenter>
+
+          <div id="stage-loading" class="stage-overlay">
+            <div class="pulse-dots" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </div>
+            <p>Warming up the booth…</p>
+          </div>
+
+          <div id="stage-failure" class="stage-overlay stage-error" hidden>
+            <p id="stage-error-text">The booth isn't available right now.</p>
+            <a class="btn btn-primary" href="/">Try again</a>
+          </div>
+
+          <!-- Stage 3 Breathing Overlay -->
+          <div id="breathing-overlay" class="breathing-overlay" hidden>
+            <div id="breath-ring" class="breath-ring">
+              <div class="breath-core">
+                <span id="breath-phase" class="breath-phase">Inhale</span>
+                <span id="breath-timer" class="breath-timer">4</span>
+              </div>
+            </div>
+            <p id="breath-cycle-label" class="breath-cycle">Cycle 1 of 2 · 4-4-6 Cooldown</p>
+            <button id="skip-breath-btn" class="pill pill-btn" type="button">
+              Skip to Capsule
+            </button>
+          </div>
+        </div>
+
+        <div class="burden-dock">
+          <div class="burden-header">
+            <span>What you've set down tonight</span>
+            <span id="burden-count" class="burden-count">Nothing yet</span>
+          </div>
+          <div id="burden-chips" class="burden-chips">
+            <span class="burden-empty">Speak or type whenever you're ready.</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Right: Setup / Venting Chat / Tomorrow Capsule ── -->
+      <section class="panel-column">
+        <!-- Stage 1: Setup Card -->
+        <div id="setup-card" class="card setup-card">
+          <div class="eyebrow">No toxic positivity · Burn after venting</div>
+          <h1>Put the day down before you sleep.</h1>
+          <p class="lede">
+            Vent freely—out loud or in text. Your companion listens without
+            lecturing, mirrors how it feels, and helps you breathe it out.
+          </p>
+
+          <div class="field-group">
+            <label class="field-label">Choose who's with you tonight</label>
+            <div id="persona-grid" class="persona-grid">
+              <button type="button" class="persona-btn is-selected" data-persona="aya">
+                <strong>Aya</strong>
+                <span>Warm &amp; gentle</span>
+                <small>Soft, reassuring</small>
+              </button>
+              <button type="button" class="persona-btn" data-persona="ren">
+                <strong>Ren</strong>
+                <span>Steady &amp; grounded</span>
+                <small>Low, unhurried</small>
+              </button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">How should I respond?</label>
+            <div id="mode-grid" class="mode-grid">
+              <button type="button" class="mode-btn is-selected" data-mode="vent">
+                <strong>Just Vent</strong>
+                <span>Pure empathy. Zero advice or fixes.</span>
+              </button>
+              <button type="button" class="mode-btn" data-mode="unpack">
+                <strong>Gentle Unpack</strong>
+                <span>Validate first, then one soft question.</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="setup-rain-row">
+            <div>
+              <strong>Night Rain</strong>
+              <span>Soft ambient rain while you unwind</span>
+            </div>
+            <button id="setup-rain-toggle" class="pill pill-btn" type="button" aria-pressed="false">
+              🌧 Rain: Off
+            </button>
+          </div>
+
+          <p id="setup-error" class="error-banner" hidden></p>
+
+          <button id="enter-btn" class="btn btn-primary btn-lg" type="button" disabled>
+            Loading booth…
+          </button>
+        </div>
+
+        <!-- Stage 2: Venting Room -->
+        <div id="vent-card" class="card vent-card" hidden>
+          <div class="vent-header">
+            <div>
+              <strong id="active-persona-label">Aya</strong>
+              <span id="active-mode-label" class="mode-tag">Just Vent</span>
+            </div>
+            <div class="relief-wrap">
+              <div class="relief-meta">
+                <span>Weight unloaded</span>
+                <strong id="relief-label">Ready</strong>
+              </div>
+              <div class="relief-track">
+                <div id="relief-fill" class="relief-fill" style="width: 0%"></div>
+              </div>
+            </div>
+          </div>
+
+          <div id="breathing-panel-note" class="breathing-panel-note" hidden>
+            <p class="breathing-note-title">Follow the ring. Nothing to do right now.</p>
+            <p class="breathing-note-sub">Let your shoulders drop as each burden dissolves.</p>
+          </div>
+
+          <ul id="chat-log" class="chat-log" aria-live="polite"></ul>
+
+          <form id="vent-form" class="vent-form">
+            <textarea
+              id="vent-input"
+              class="vent-input"
+              rows="2"
+              placeholder="Tell me what happened tonight… (Enter to send)"
+            ></textarea>
+            <div class="vent-actions">
+              <div class="vent-actions-left">
+                <button id="mic-btn" class="btn btn-ghost" type="button" title="Speak aloud">
+                  🎙 Speak
+                </button>
+                <button
+                  id="interrupt-btn"
+                  class="btn btn-ghost btn-icon"
+                  type="button"
+                  disabled
+                  title="Pause voice"
+                  aria-label="Pause voice"
+                >
+                  ⏹
+                </button>
+              </div>
+              <div class="vent-actions-right">
+                <button id="cooldown-btn" class="btn btn-ghost" type="button">
+                  ☾ Let It Go
+                </button>
+                <button id="send-btn" class="btn btn-primary" type="submit">
+                  Send
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+
+        <!-- Stage 3 End: Tomorrow Voice Capsule -->
+        <div id="capsule-card" class="card capsule-card" hidden>
+          <div class="eyebrow">Tonight You Set Down</div>
+          <h2>You made it through today. Rest easy.</h2>
+
+          <div id="capsule-burdens" class="capsule-burdens"></div>
+
+          <blockquote id="capsule-quote" class="capsule-quote">
+            “Recording your Tomorrow Voice Capsule…”
+          </blockquote>
+
+          <div class="capsule-actions">
+            <button id="replay-capsule-btn" class="btn btn-primary" type="button" disabled>
+              ▶ Replay Capsule
+            </button>
+            <button id="download-capsule-btn" class="btn btn-soft" type="button" hidden>
+              ⬇ Download .mp3
+            </button>
+            <button id="reset-session-btn" class="btn btn-ghost" type="button">
+              Start Fresh
+            </button>
+          </div>
+          <p class="privacy-note">
+            Nothing is saved on our servers. Refreshing erases tonight's session completely.
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="/sighspace/app.js"></script>
   </body>
 </html>

@@ -2,7 +2,7 @@
 
 # Studio Demo
 
-The full client, for when you are building the application itself. Where the [Embed demo](../embed/) shows the smallest integration that works, this one shows everything the SDK gives you:
+The upstream Connect Kit console, kept in SighSpace as an admin and debugging tool (catalog browsing, chatbot management, entering `ADMIN_TOKEN`). It shows everything the SDK gives you:
 
 1. **Browse the catalog** — pick an avatar, scene, and voice from live Connect data.
 2. **Choose who runs the model** — a **source switch** selects a Perxona-hosted Connect chatbot or your own `LLM_API_KEY`. Flip it mid-conversation and the same history carries over.
@@ -28,7 +28,7 @@ demos/studio/
 
 > For full server setup instructions, environment variable reference, and the complete route table, see the [Express sample README](../../../README.md).
 
-The demo shares the same Express server (`server.mjs`) as the [Embed demo](../embed/). No extra setup is needed beyond the standard `.env` configuration:
+The demo shares the same Express server (`server.mjs`) as SighSpace. No extra setup is needed beyond the standard `.env` configuration:
 
 ```sh
 PERXONA_API_BASE_URL=https://...

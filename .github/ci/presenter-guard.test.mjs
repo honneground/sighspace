@@ -1,25 +1,25 @@
-// Checks the presenter engine host guard the Express demos share.
+// Checks the presenter engine host guard the pages share.
 //
-// Each demo's app.js carries its own copy of the guard so that a demo can be
-// copied out on its own. This test keeps the copies identical, checks what the
-// guard accepts and refuses, and checks that server.mjs warns about the same
-// hosts the demos accept.
+// Studio (demos/studio/app.js) and SighSpace (sighspace/presenter.js) each
+// carry their own copy of the guard. This test keeps the copies identical,
+// checks what the guard accepts and refuses, and checks that server.mjs warns
+// about the same hosts the pages accept.
 //
 // Run from the repository root: node --test .github/ci/*.test.mjs
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { URL } from "node:url";
 import { describe, it } from "node:test";
 
 const SAMPLE = "samples/express";
-const DEMOS = join(SAMPLE, "public/demos");
 const START = "// The engine runs with this page's full rights";
 const END = "  return url.href;\n}\n";
 
 /** The guard block of one demo's app.js, from its comment to its closing brace. */
 function guardOf(file) {
-  const source = readFileSync(file, "utf8");
+  // A Windows checkout may have CRLF line endings; compare as LF.
+  const source = readFileSync(file, "utf8").replace(/\r\n/g, "\n");
   const start = source.indexOf(START);
   assert.notEqual(start, -1, `${file} has no presenter host guard`);
   const end = source.indexOf(END, start);
@@ -27,9 +27,10 @@ function guardOf(file) {
   return source.slice(start, end + END.length);
 }
 
-const demoFiles = readdirSync(DEMOS, { withFileTypes: true })
-  .filter((entry) => entry.isDirectory())
-  .map((entry) => join(DEMOS, entry.name, "app.js"));
+const demoFiles = [
+  join(SAMPLE, "public/demos/studio/app.js"),
+  join(SAMPLE, "public/sighspace/presenter.js"),
+];
 const guards = demoFiles.map(guardOf);
 
 /** The guard's requireTrustedPresenterUrl(), run against a page at `baseURI`. */
@@ -40,13 +41,12 @@ function guardOn(baseURI) {
 }
 
 describe("presenter host guard", () => {
-  it("is the same in every demo", () => {
-    assert.ok(demoFiles.length >= 2, `expected several demos under ${DEMOS}`);
+  it("is the same in every page", () => {
     for (const [index, guard] of guards.entries())
       assert.equal(guard, guards[0], `${demoFiles[index]} differs from ${demoFiles[0]}`);
   });
 
-  const page = "http://localhost:8083/demos/embed/";
+  const page = "http://localhost:8083/";
   const accepted = [
     "https://cdn.perxona.ai/asia/prod/connect/latest/widget/entry/presenter.js",
     "http://localhost:5173/presenter.js",
