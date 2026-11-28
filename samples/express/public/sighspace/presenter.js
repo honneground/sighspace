@@ -423,6 +423,28 @@ function nextPerformanceStart(target, timeoutMs, signal) {
 }
 
 /**
+ * Waits for a line already playing on the active presenter.
+ * @param {AbortSignal} signal
+ * @returns {Promise<void>}
+ */
+export function waitForActivePerformanceEnd(signal) {
+  const target = getActivePresenter();
+  if (!target || signal.aborted) return Promise.resolve();
+
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      target.removeEventListener("ALL_PERFORMANCE_FINISHED", finish);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, 30_000);
+    target.addEventListener("ALL_PERFORMANCE_FINISHED", finish);
+    signal.addEventListener("abort", finish, { once: true });
+  });
+}
+
+/**
  * Queues `text` on the active presenter: with `audio` (an mp3 ArrayBuffer)
  * through presentWithAudio(), falling back to the presenter's own voice.
  * @param {string} text

@@ -1243,18 +1243,6 @@ body {
   color: var(--text);
 }
 
-.demos-link {
-  color: var(--text-muted);
-  font-size: 0.78rem;
-  text-decoration: none;
-  padding: 0.3rem 0.45rem;
-}
-
-.demos-link:hover {
-  color: var(--text);
-  text-decoration: underline;
-}
-
 .capsule-modal {
   position: fixed;
   inset: 0;

@@ -40,11 +40,13 @@ import {
   setActiveThinking,
   unlockAudio,
   unlockPersonaAudio,
+  waitForActivePerformanceEnd,
 } from "./presenter.js";
 import {
   elevenLabsEnabled,
   setElevenLabsEnabled,
   speak,
+  speakDemoUserLine,
   transcribeAudio,
 } from "./voice.js";
 import { createAmbient } from "./rain.js";
@@ -164,6 +166,8 @@ let chatbotPromise = null;
 let threadController = new AbortController();
 /** @type {Promise<void> | null} */
 let backgroundPreload = null;
+/** @type {{ controller: AbortController, shown: number, narrating: boolean } | null} */
+let demoPlayback = null;
 /** @type {{ finish: () => void, cancel: () => void } | null} */
 let activeReveal = null;
 let standbyTimer = null;
@@ -186,7 +190,7 @@ const ambient = createAmbient({
   presetGrid: el.soundPresetGrid,
   slider: el.rainVolume,
   headphonesToggle: el.headphonesToggle,
-  isUserSpeaking: () => state.micActive,
+  isUserSpeaking: () => state.micActive || Boolean(demoPlayback?.narrating),
   isAvatarTalking: () => state.avatarTalking,
 });
 
@@ -495,6 +499,14 @@ function kickGestureAudio() {
 }
 
 function bargeIn() {
+  if (demoPlayback) {
+    const playback = demoPlayback;
+    demoPlayback = null;
+    playback.controller.abort();
+    activeReveal?.cancel();
+    setControlsBusy(false);
+    renderChatDock();
+  }
   activeReveal?.finish();
   interruptActive();
   setAvatarTalking(false);
@@ -556,12 +568,15 @@ function getLastAssistantLine() {
 function syncRepeatButton() {
   if (!el.repeatBtn) return;
   const line = getLastAssistantLine();
-  el.repeatBtn.hidden = !line;
+  el.repeatBtn.hidden = !line || Boolean(demoPlayback);
   el.repeatBtn.disabled = !line || state.busy;
 }
 
 function renderChatDock({ keepLiveBubble = false } = {}) {
-  const total = state.messages.length;
+  const messages = demoPlayback
+    ? DEMO_CONVERSATION.slice(0, demoPlayback.shown)
+    : state.messages;
+  const total = messages.length;
   if (total === 0) {
     el.latestWelcome.hidden = false;
     el.latestBubble.hidden = true;
@@ -575,18 +590,18 @@ function renderChatDock({ keepLiveBubble = false } = {}) {
 
   el.latestWelcome.hidden = true;
   if (!keepLiveBubble) {
-    const last = state.messages[total - 1];
+    const last = messages[total - 1];
     el.latestBubble.hidden = false;
     el.latestBubble.className = `latest-bubble is-${last.role}${last.text === "…" ? " is-typing" : ""}`;
     el.latestBubble.textContent = last.text;
     scrollSingleBubble();
   }
 
-  const earlier = state.messages.slice(0, -1);
+  const earlier = messages.slice(0, -1);
   if (el.expandHistoryBtn) {
     if (earlier.length === 0) {
       el.expandHistoryBtn.hidden = true;
-      state.historyExpanded = false;
+      if (!demoPlayback) state.historyExpanded = false;
     } else {
       el.expandHistoryBtn.hidden = false;
       el.expandHistoryBtn.setAttribute(
@@ -1017,13 +1032,55 @@ function openThread(thread) {
   renderThreadList();
 
   if (state.personaId !== prevPersona) {
-    switchToPersona(state.personaId, { speakOnEmpty: false });
+    return switchToPersona(state.personaId, { speakOnEmpty: false });
   } else if (state.stageReady) {
     maybeScheduleStandby(300);
   }
 }
 
-el.demoModeBtn?.addEventListener("click", () => {
+/** @param {string} text @param {AbortSignal} signal */
+async function playDemoReply(text, signal) {
+  /** @type {Promise<void> | null} */
+  let finished = null;
+  if (state.stageReady) {
+    el.latestBubble.classList.add("is-typing");
+    el.latestBubble.textContent = "…";
+    try {
+      await sayAs(text, {
+        cache: true,
+        signal,
+        onVoiceStart: (info) => {
+          if (signal.aborted) return;
+          if (state.avatarTalking) finished = waitForActivePerformanceEnd(signal);
+          startWordReveal(el.latestBubble, text, info?.durationMs);
+        },
+      });
+    } catch (err) {
+      if (!signal.aborted) console.warn("Demo reply voice skipped:", err);
+    }
+  }
+
+  if (signal.aborted) return;
+  if (finished) {
+    await finished;
+  } else {
+    activeReveal?.finish();
+    el.latestBubble.classList.remove("is-typing");
+    el.latestBubble.textContent = text;
+    await new Promise((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", finish);
+        resolve();
+      };
+      const timer = setTimeout(finish, 2500);
+      signal.addEventListener("abort", finish, { once: true });
+    });
+  }
+  if (!signal.aborted) activeReveal?.finish();
+}
+
+el.demoModeBtn?.addEventListener("click", async () => {
   let demo = state.threads.find((thread) => thread.id === DEMO_THREAD_ID);
   if (!demo) {
     const now = Date.now();
@@ -1049,9 +1106,35 @@ el.demoModeBtn?.addEventListener("click", () => {
     };
     state.threads.unshift(demo);
   }
+  kickGestureAudio();
   closeMenu();
   state.handsFree = false;
-  openThread(demo);
+  const ready = openThread(demo);
+  const playback = { controller: new AbortController(), shown: 0, narrating: false };
+  const { signal } = playback.controller;
+  demoPlayback = playback;
+  setControlsBusy(true);
+  setAvatarTalking(false);
+  renderChatDock();
+  try {
+    await ready;
+    for (const message of DEMO_CONVERSATION) {
+      if (signal.aborted) return;
+      playback.shown += 1;
+      renderChatDock();
+      if (message.role === "assistant") {
+        await playDemoReply(message.text, signal);
+      } else {
+        playback.narrating = true;
+        ambient.syncGain();
+        await speakDemoUserLine(message.text, signal);
+        playback.narrating = false;
+        ambient.syncGain();
+      }
+    }
+  } finally {
+    if (demoPlayback === playback) bargeIn();
+  }
 });
 
 el.threadList?.addEventListener("click", (e) => {
@@ -1211,7 +1294,12 @@ el.typeToggleBtn?.addEventListener("click", () => {
 
 function setAvatarTalking(talking) {
   state.avatarTalking = talking;
-  if (el.interruptBtn) el.interruptBtn.hidden = !talking;
+  if (el.interruptBtn) {
+    el.interruptBtn.hidden = !talking && !demoPlayback;
+    const label = demoPlayback ? "Stop demo" : "Pause companion voice";
+    el.interruptBtn.title = label;
+    el.interruptBtn.setAttribute("aria-label", label);
+  }
   ambient.syncGain();
   syncMicUI();
 }

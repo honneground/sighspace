@@ -17,6 +17,53 @@ export function setElevenLabsEnabled(on) {
 export const elevenLabsEnabled = () => enabled;
 
 /**
+ * @param {string} text
+ * @param {AbortSignal} signal
+ * @returns {Promise<void>}
+ */
+export function speakDemoUserLine(text, signal) {
+  if (signal.aborted) return Promise.resolve();
+
+  return new Promise((resolve) => {
+    const synthesis = window.speechSynthesis;
+    const utterance = synthesis && typeof SpeechSynthesisUtterance === "function"
+      ? new SpeechSynthesisUtterance(text)
+      : null;
+    let timer = setTimeout(finish, 2500);
+
+    function finish() {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", stop);
+      if (utterance) utterance.onend = utterance.onerror = null;
+      resolve();
+    }
+
+    function stop() {
+      finish();
+      if (utterance) synthesis.cancel();
+    }
+
+    function showCaption() {
+      clearTimeout(timer);
+      timer = setTimeout(finish, 2500);
+    }
+
+    signal.addEventListener("abort", stop, { once: true });
+    if (!utterance) return;
+    clearTimeout(timer);
+    timer = setTimeout(stop, 15_000);
+    utterance.lang = "en-US";
+    utterance.onend = finish;
+    utterance.onerror = showCaption;
+    try {
+      synthesis.speak(utterance);
+    } catch {
+      showCaption();
+    }
+  });
+}
+
+/**
  * Decodes `audio` to measure its spoken duration in milliseconds (for word-by-word
  * subtitle pacing). Returns null if decoding is unavailable or fails.
  * @param {ArrayBuffer | null} audio
