@@ -1040,8 +1040,8 @@ function openThread(thread) {
   }
 }
 
-/** @param {string} text @param {AbortSignal} signal */
-async function playDemoReply(text, signal) {
+/** @param {string} text @param {AbortSignal} signal @param {boolean} isOpening */
+async function playDemoReply(text, signal, isOpening) {
   /** @type {Promise<void> | null} */
   let finished = null;
   if (state.stageReady) {
@@ -1053,7 +1053,7 @@ async function playDemoReply(text, signal) {
         signal,
         onVoiceStart: (info) => {
           if (signal.aborted) return;
-          if (state.avatarTalking) finished = waitForActivePerformanceEnd(signal);
+          if (info.started) finished = waitForActivePerformanceEnd(signal);
           startWordReveal(el.latestBubble, text, info?.durationMs);
         },
       });
@@ -1062,7 +1062,7 @@ async function playDemoReply(text, signal) {
     }
   }
 
-  if (signal.aborted) return;
+  if (signal.aborted || (isOpening && !finished)) return false;
   if (finished) {
     await finished;
   } else {
@@ -1080,6 +1080,7 @@ async function playDemoReply(text, signal) {
     });
   }
   if (!signal.aborted) activeReveal?.finish();
+  return !signal.aborted;
 }
 
 el.demoModeBtn?.addEventListener("click", async () => {
@@ -1108,7 +1109,7 @@ el.demoModeBtn?.addEventListener("click", async () => {
     };
     state.threads.unshift(demo);
   }
-  kickGestureAudio();
+  const audioReady = kickGestureAudio();
   closeMenu();
   state.handsFree = false;
   const ready = openThread(demo);
@@ -1119,13 +1120,18 @@ el.demoModeBtn?.addEventListener("click", async () => {
   setAvatarTalking(false);
   renderChatDock();
   try {
-    await ready;
+    await Promise.all([ready, audioReady]);
     for (const message of DEMO_CONVERSATION) {
       if (signal.aborted) return;
       playback.shown += 1;
       renderChatDock();
       if (message.role === "assistant") {
-        await playDemoReply(message.text, signal);
+        const isOpening = playback.shown === 1;
+        const spoke = await playDemoReply(message.text, signal, isOpening);
+        if (isOpening && !spoke && !signal.aborted) {
+          setChatStatus("The companion couldn't start speaking. Open Demo Mode to retry.");
+          return;
+        }
       } else {
         playback.narrating = true;
         ambient.syncGain();

@@ -136,7 +136,7 @@ export async function preload(voiceId, texts, shouldStop) {
 
 /**
  * Says `text` in `voiceId` and resolves once it starts playing; `onVoiceStart`
- * fires at that moment with `{ durationMs }`. Returns the ElevenLabs audio if
+ * reports `{ durationMs, started }`. Returns the ElevenLabs audio if
  * that is what played.
  * @param {string} text
  * @param {string} voiceId
@@ -146,7 +146,7 @@ export async function preload(voiceId, texts, shouldStop) {
  *   cache?: boolean,
  *   modelId?: string,
  *   signal?: AbortSignal,
- *   onVoiceStart?: (info?: { durationMs: number | null }) => void,
+ *   onVoiceStart?: (info: { durationMs: number | null, started: boolean }) => void,
  *   onVoiceSource?: (source: VoiceSource) => void,
  * }} [options]
  * @returns {Promise<ArrayBuffer | null>}
@@ -171,7 +171,7 @@ export async function speak(
     text,
     { emotion, intensity },
     audio,
-    onVoiceStart ? () => onVoiceStart({ durationMs }) : undefined,
+    onVoiceStart ? (started) => onVoiceStart({ durationMs, started }) : undefined,
     signal,
   );
   if (!signal?.aborted) {

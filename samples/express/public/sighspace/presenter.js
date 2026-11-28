@@ -407,18 +407,20 @@ export function onPerformanceChange({ onStart, onFinished }) {
   }
 }
 
-/** Resolves on the next PERFORMANCE_START, a timeout, or cancellation. */
+/** Resolves true on PERFORMANCE_START and false on timeout or cancellation. */
 function nextPerformanceStart(target, timeoutMs, signal) {
   return new Promise((resolve) => {
-    const finish = () => {
+    const finish = (started) => {
       clearTimeout(timer);
-      target.removeEventListener("PERFORMANCE_START", finish);
-      signal?.removeEventListener("abort", finish);
-      resolve();
+      target.removeEventListener("PERFORMANCE_START", onStart);
+      signal?.removeEventListener("abort", onCancel);
+      resolve(started);
     };
-    const timer = setTimeout(finish, timeoutMs);
-    target.addEventListener("PERFORMANCE_START", finish);
-    signal?.addEventListener("abort", finish, { once: true });
+    const onStart = () => finish(true);
+    const onCancel = () => finish(false);
+    const timer = setTimeout(onCancel, timeoutMs);
+    target.addEventListener("PERFORMANCE_START", onStart);
+    signal?.addEventListener("abort", onCancel, { once: true });
   });
 }
 
@@ -475,23 +477,23 @@ export async function presentLine(text, opts, audio, signal) {
  * @param {string} text
  * @param {import('@perxona/presenter-types').PresentOptions} [opts]
  * @param {ArrayBuffer | null} [audio]
- * @param {() => void} [onStart]
+ * @param {(started: boolean) => void} [onStart]
  * @param {AbortSignal} [signal]
  */
 export async function presentAndWaitForStart(text, opts, audio, onStart, signal) {
   if (signal?.aborted) return { ok: false, withAudio: false };
   const target = getActivePresenter();
   if (!target) {
-    onStart?.();
+    onStart?.(false);
     return { ok: false, withAudio: false };
   }
   // Listen before queuing: the line can start before present() resolves.
   const started = nextPerformanceStart(target, START_TIMEOUT_MS, signal);
   let fired = false;
-  const fire = () => {
+  const fire = (played) => {
     if (fired || signal?.aborted) return;
     fired = true;
-    onStart?.();
+    onStart?.(played);
   };
   started.then(fire);
   try {
@@ -499,6 +501,6 @@ export async function presentAndWaitForStart(text, opts, audio, onStart, signal)
     if (result.ok) await started;
     return result;
   } finally {
-    fire();
+    fire(false);
   }
 }
